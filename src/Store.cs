@@ -56,6 +56,26 @@ namespace CycleTool {
     LoadWarning="配置无法读取，已尝试备份原文件并载入默认方案。\n"+ex.Message;return new Settings();
    }
   }
+  public static string EncodeProfiles(List<Profile> profiles){
+#if NET10_0_OR_GREATER
+   return JsonSerializer.Serialize(new{type="CycleFlow-profiles-v1",profiles},new JsonSerializerOptions{WriteIndented=true});
+#else
+   return Json.Serialize(new{type="CycleFlow-profiles-v1",profiles});
+#endif
+  }
+  public static List<Profile> DecodeProfiles(string text){
+#if NET10_0_OR_GREATER
+   using(var doc=JsonDocument.Parse(text)){var root=doc.RootElement;
+    var opts=new JsonSerializerOptions{PropertyNameCaseInsensitive=true};
+    if(root.ValueKind==JsonValueKind.Array)return JsonSerializer.Deserialize<List<Profile>>(root.GetRawText(),opts)??new List<Profile>();
+    if(root.ValueKind==JsonValueKind.Object&&root.TryGetProperty("profiles",out var pe)&&pe.ValueKind==JsonValueKind.Array)return JsonSerializer.Deserialize<List<Profile>>(pe.GetRawText(),opts)??new List<Profile>();
+    var single=JsonSerializer.Deserialize<Profile>(root.GetRawText(),opts);return single==null?new List<Profile>():new List<Profile>{single};}
+#else
+   try{var st=Json.Deserialize<Settings>(text);if(st!=null&&st.Profiles!=null&&st.Profiles.Count>0)return st.Profiles;}catch{}
+   try{var arr=Json.Deserialize<List<Profile>>(text);if(arr!=null&&arr.Count>0)return arr;}catch{}
+   var single=Json.Deserialize<Profile>(text);return single==null?new List<Profile>():new List<Profile>{single};
+#endif
+  }
   public static void Save(Settings s){
    Directory.CreateDirectory(Root);string temp=FilePath+".tmp";
    File.WriteAllText(temp,Encode(s),new UTF8Encoding(false));

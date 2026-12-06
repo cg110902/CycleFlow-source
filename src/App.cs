@@ -99,7 +99,7 @@ namespace CycleTool {
   System.Windows.Forms.Timer timer;readonly Stopwatch clock=Stopwatch.StartNew();readonly AutoResetEvent wake=new AutoResetEvent(false);
   Thread worker;volatile bool closing;bool loading;volatile bool dirty,capture;int selected=-1;IntPtr target;volatile bool targetLocked;int captureTicks;bool previousRunning;
   ClickerEngine clicker,clicker2;CheckBox clickerCheck;Label clickerInfo;volatile HotkeyWatch[] watches;string hotkeyRegFail="";bool adminRestart,warnedElevated;double lastFlowHot=-1e7,lastPauseHot=-1e7;readonly bool preview;
-  public MainForm(bool preview){this.preview=preview;settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.5";ClientSize=new Size(1220,784);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
+  public MainForm(bool preview){this.preview=preview;settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.6";ClientSize=new Size(1220,819);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
    Build();native=new NativeInput(preview);engine=new FlowEngine(native,draft);clicker=new ClickerEngine(native,ClickerEngine.Lane);clicker.Configure(Chord.Parse(settings.ClickerKey),1000.0/settings.ClickerIntervalMs,settings.ClickerMs);clicker2=new ClickerEngine(native,ClickerEngine.Lane2);clicker2.Configure(Chord.Parse(settings.Clicker2Key),1000.0/settings.Clicker2IntervalMs,settings.Clicker2Ms);
    native.OnKey=(k,c,a,s)=>{if(capture||closing)return false;var ws=watches;if(ws==null)return false;int hit=0;foreach(var w in ws)if(w.Chord.Match(k,c,a,s)){if(!w.Registered)hit=w.Id;break;}
     if(hit==0||(hit==1&&dirty))return false;
@@ -112,23 +112,24 @@ namespace CycleTool {
   }
   void Build(){
    var header=new Panel{Bounds=new Rectangle(16,12,1188,48),BackColor=Color.FromArgb(19,20,37)};Controls.Add(header);
-   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.5",230,0,200,48,header,null,10);
+   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.6",230,0,200,48,header,null,10);
    backendLabel=Theme.Label("输入后端",685,0,280,48,header,null,10);Theme.Button("输入 / 安全",982,9,118,31,header,Safety);Theme.Button("说明",1109,9,65,31,header,Help);
-   var side=new Panel{Bounds=new Rectangle(16,76,206,690),BackColor=Theme.Panel};Controls.Add(side);
+   var side=new Panel{Bounds=new Rectangle(16,76,206,725),BackColor=Theme.Panel};Controls.Add(side);
    Theme.Label("流程方案",16,12,175,24,side,null,10,true);schemes=new ComboBox{Bounds=new Rectangle(16,42,174,29),DropDownStyle=ComboBoxStyle.DropDownList,BackColor=Theme.Field,ForeColor=Theme.Text,FlatStyle=FlatStyle.Flat};side.Controls.Add(schemes);
    schemes.SelectedIndexChanged+=(s,e)=>{if(loading||schemes.SelectedIndex<0||schemes.SelectedIndex==settings.Selected)return;int i=schemes.SelectedIndex;if(!Discard()){RefreshSchemes();return;}Stop();settings.Selected=i;draft=settings.Profiles[i].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);RefreshHotkeys();Persist();};
    Theme.Button("新建",16,85,52,28,side,()=>Manage("new"));Theme.Button("复制",77,85,52,28,side,()=>Manage("copy"));Theme.Button("删除",138,85,52,28,side,()=>Manage("delete"));Theme.Button("重命名方案",16,122,174,28,side,()=>Manage("rename"));
-   Theme.Label("流程启 / 停键",16,174,176,24,side,null,10,true);hotkey=Theme.Button("F8",16,207,174,45,side,()=>RecordHotkey());hotkey.Font=Theme.Font(17,true);hotkey.ForeColor=Theme.Accent;
-   run=Theme.Button("▶ 开始循环",16,270,174,48,side,Toggle,Theme.Accent);run.Font=Theme.Font(13,true);
-   Theme.Button("■ 紧急停止",16,330,174,38,side,Stop,Theme.Red);Theme.Label("固定急停：Pause",16,373,175,24,side,null,9);
-   floatCheck=new CheckBox{Text="显示置顶浮窗",Checked=settings.Float,ForeColor=Theme.Text,Bounds=new Rectangle(16,419,175,29)};side.Controls.Add(floatCheck);floatCheck.CheckedChanged+=(s,e)=>{settings.Float=floatCheck.Checked;if(floating!=null){if(floatCheck.Checked)floating.Show(this);else floating.Hide();}};
-   var soundCheck=new CheckBox{Text="启停提示音",Checked=settings.Sound,ForeColor=Theme.Text,Bounds=new Rectangle(16,449,175,27)};side.Controls.Add(soundCheck);soundCheck.CheckedChanged+=(s,e)=>settings.Sound=soundCheck.Checked;
-   Theme.Label("连点器（跟随启停键）",16,484,176,24,side,Theme.Text,10,true);
-   clickerCheck=new CheckBox{Text="启用连点器",Checked=settings.ClickerEnabled,ForeColor=Theme.Text,Bounds=new Rectangle(16,510,175,27)};side.Controls.Add(clickerCheck);
+   Theme.Button("导入方案",16,157,85,28,side,ImportProfiles);Theme.Button("导出方案",105,157,85,28,side,ExportProfile);
+   Theme.Label("流程启 / 停键",16,195,176,24,side,null,10,true);hotkey=Theme.Button("F8",16,228,174,45,side,()=>RecordHotkey());hotkey.Font=Theme.Font(17,true);hotkey.ForeColor=Theme.Accent;
+   run=Theme.Button("▶ 开始循环",16,291,174,48,side,Toggle,Theme.Accent);run.Font=Theme.Font(13,true);
+   Theme.Button("■ 紧急停止",16,351,174,38,side,Stop,Theme.Red);Theme.Label("固定急停：Pause",16,394,175,24,side,null,9);
+   floatCheck=new CheckBox{Text="显示置顶浮窗",Checked=settings.Float,ForeColor=Theme.Text,Bounds=new Rectangle(16,440,175,29)};side.Controls.Add(floatCheck);floatCheck.CheckedChanged+=(s,e)=>{settings.Float=floatCheck.Checked;if(floating!=null){if(floatCheck.Checked)floating.Show(this);else floating.Hide();}};
+   var soundCheck=new CheckBox{Text="启停提示音",Checked=settings.Sound,ForeColor=Theme.Text,Bounds=new Rectangle(16,470,175,27)};side.Controls.Add(soundCheck);soundCheck.CheckedChanged+=(s,e)=>settings.Sound=soundCheck.Checked;
+   Theme.Label("连点器（跟随启停键）",16,505,176,24,side,Theme.Text,10,true);
+   clickerCheck=new CheckBox{Text="启用连点器",Checked=settings.ClickerEnabled,ForeColor=Theme.Text,Bounds=new Rectangle(16,531,175,27)};side.Controls.Add(clickerCheck);
    clickerCheck.CheckedChanged+=(s,e)=>{settings.ClickerEnabled=clickerCheck.Checked;if(!clickerCheck.Checked){clicker.TurnOff();clicker2.TurnOff();}else if(engine.Read(clock.Elapsed.TotalMilliseconds).Running){clicker.TurnOn(clock.Elapsed.TotalMilliseconds);clicker2.TurnOn(clock.Elapsed.TotalMilliseconds);}Persist();UpdateClickerUi();};
-   Theme.Button("连点器设置…",16,540,174,28,side,ClickerSettings);
-   clickerInfo=Theme.Label("",16,572,178,36,side,null,8);
-   Theme.Button("保存并应用流程",16,612,174,39,side,Save,Theme.Accent);saveState=Theme.Label("已保存",16,654,186,30,side,Theme.Green,9);
+   Theme.Button("连点器设置…",16,561,174,28,side,ClickerSettings);
+   clickerInfo=Theme.Label("",16,593,178,36,side,null,8);
+   Theme.Button("保存并应用流程",16,633,174,39,side,Save,Theme.Accent);saveState=Theme.Label("已保存",16,675,186,30,side,Theme.Green,9);
    Theme.Label("执行顺序",240,77,200,30,this,Theme.Text,13,true);Theme.Label("勾选启用步骤 · 双键同时开始",418,79,261,26,this,null,9);
    list=new ListView{Bounds=new Rectangle(240,116,442,465),View=View.Details,FullRowSelect=true,HideSelection=false,CheckBoxes=true,MultiSelect=false,BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,HeaderStyle=ColumnHeaderStyle.Nonclickable,Font=Theme.Font(10)};
    var rowImages=new ImageList{ImageSize=new Size(1,40),ColorDepth=ColorDepth.Depth32Bit};rowImages.Images.Add(new Bitmap(1,40));list.SmallImageList=rowImages;list.OwnerDraw=true;
@@ -139,7 +140,7 @@ namespace CycleTool {
    list.SelectedIndexChanged+=(s,e)=>{if(loading||list.SelectedIndices.Count==0)return;selected=list.SelectedIndices[0];LoadEditor();};
    list.ItemCheck+=(s,e)=>{if(loading)return;if(e.Index<draft.Steps.Count&&draft.Steps[e.Index].Enabled!=(e.NewValue==CheckState.Checked)){draft.Steps[e.Index].Enabled=e.NewValue==CheckState.Checked;loading=true;if(selected==e.Index)stepEnabled.Checked=e.NewValue==CheckState.Checked;loading=false;Changed();}};
    Theme.Button("＋ 添加",240,594,88,32,this,Add);Theme.Button("复制步骤",337,594,98,32,this,CopyStep);Theme.Button("删除",444,594,70,32,this,Delete);Theme.Button("↑",523,594,72,32,this,()=>MoveStep(-1));Theme.Button("↓",604,594,78,32,this,()=>MoveStep(1));
-   var runtime=new Panel{Bounds=new Rectangle(240,656,442,90),BackColor=Theme.Panel};Controls.Add(runtime);state=Theme.Label("● 等待开始",14,6,414,31,runtime,Theme.Text,12,true);detail=Theme.Label("启停键开始 / 停止循环与连点；Pause 急停",14,40,414,34,runtime,null,9);
+   var runtime=new Panel{Bounds=new Rectangle(240,691,442,90),BackColor=Theme.Panel};Controls.Add(runtime);state=Theme.Label("● 等待开始",14,6,414,31,runtime,Theme.Text,12,true);detail=Theme.Label("启停键开始 / 停止循环与连点；Pause 急停",14,40,414,34,runtime,null,9);
    var editor=new Panel{Bounds=new Rectangle(700,76,504,690),BackColor=Theme.Panel};Controls.Add(editor);
    editorTitle=Theme.Label("步骤编辑",16,10,285,29,editor,Theme.Text,13,true);stepEnabled=new CheckBox{Text="启用此步骤",Bounds=new Rectangle(360,12,132,28),ForeColor=Theme.Text};editor.Controls.Add(stepEnabled);
    stepName=new TextBox{Bounds=new Rectangle(16,53,472,30),BackColor=Theme.Field,ForeColor=Theme.Text,MaxLength=60,BorderStyle=BorderStyle.FixedSingle};editor.Controls.Add(stepName);
@@ -149,7 +150,7 @@ namespace CycleTool {
    Theme.Label("可只启用 A，也可 A+B；两者都关时可作为纯等待步骤。\n先完成较短动作，等较长动作结束，再进入额外等待。",16,556,472,51,editor,null,9);
    Theme.Label("所有修改均需点击左侧“保存并应用流程”。",16,611,472,26,editor,Theme.Orange,9);
    stepName.TextChanged+=(s,e)=>EditorChanged();stepEnabled.CheckedChanged+=(s,e)=>EditorChanged();wait.ValueChanged+=(s,e)=>EditorChanged();
-   footer=Theme.Label("",240,767,965,17,this,null,8);
+   footer=Theme.Label("",240,802,965,17,this,null,8);
   }
   void Stop(){if(engine!=null)engine.Stop();if(clicker!=null)clicker.TurnOff();if(clicker2!=null)clicker2.TurnOff();}
   void RefreshHotkeys(){var list=new List<HotkeyWatch>();try{list.Add(new HotkeyWatch{Id=1,Chord=Chord.Parse(draft.GlobalKey)});}catch{}
@@ -185,6 +186,22 @@ namespace CycleTool {
      clicker.Configure(Chord.Parse(settings.ClickerKey),1000.0/settings.ClickerIntervalMs,settings.ClickerMs);clicker2.Configure(Chord.Parse(settings.Clicker2Key),1000.0/settings.Clicker2IntervalMs,settings.Clicker2Ms);UpdateClickerUi();
     }catch(Exception ex){Error(ex);}
    }}finally{EndCapture();}}
+  string FileNameSafe(string name){string n=string.IsNullOrWhiteSpace(name)?"方案":name;foreach(char c in Path.GetInvalidFileNameChars())n=n.Replace(c,'_');return n;}
+  void ExportProfile(){BeginCapture();try{using(var d=new SaveFileDialog{Filter="CycleFlow 方案 (*.json)|*.json|所有文件 (*.*)|*.*",Title="导出当前方案",FileName=FileNameSafe(draft.Name)+".json"}){
+   if(d.ShowDialog(this)!=DialogResult.OK)return;
+   try{draft.Validate();File.WriteAllText(d.FileName,Store.EncodeProfiles(new List<Profile>{draft.Clone()}));MessageBox.Show(this,"已导出到：\n"+d.FileName,"导出完成",MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){Error(ex);}
+  }}finally{EndCapture();}}
+  void ImportProfiles(){BeginCapture();try{using(var d=new OpenFileDialog{Filter="CycleFlow 方案 (*.json)|*.json|所有文件 (*.*)|*.*",Title="导入方案"}){
+   if(d.ShowDialog(this)!=DialogResult.OK)return;
+   try{var list=Store.DecodeProfiles(File.ReadAllText(d.FileName));if(list.Count==0)throw new Exception("文件中没有方案。");
+    foreach(var p in list){p.Validate();string baseName=p.Name;int n=1;while(settings.Profiles.Any(x=>x.Name==p.Name))p.Name=baseName+" ("+(++n)+")";settings.Profiles.Add(p);}
+    settings.NormalizeClicker(settings.Profiles);Store.Save(settings);Stop();
+    settings.Selected=settings.Profiles.Count-1;draft=settings.Profiles[settings.Selected].Clone();dirty=false;
+    RefreshSchemes();Rebuild(0);engine.Apply(draft);RefreshHotkeys();
+    clicker.Configure(Chord.Parse(settings.ClickerKey),1000.0/settings.ClickerIntervalMs,settings.ClickerMs);clicker2.Configure(Chord.Parse(settings.Clicker2Key),1000.0/settings.Clicker2IntervalMs,settings.Clicker2Ms);UpdateClickerUi();
+    MessageBox.Show(this,"已导入 "+list.Count+" 个方案，当前已切换到“"+draft.Name+"”。","导入完成",MessageBoxButtons.OK,MessageBoxIcon.Information);
+   }catch(Exception ex){Error(ex);}
+  }}finally{EndCapture();}}
   void RestartAsAdmin(){if(MessageBox.Show(this,"将以管理员权限重新启动 CycleFlow。\n配置自动保留，重启后需重新选择目标窗口。是否继续？","管理员重启",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
    try{string exe=Process.GetCurrentProcess().MainModule.FileName;if(string.IsNullOrEmpty(exe))throw new Exception("无法定位程序文件。");
     Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,Verb="runas"});adminRestart=true;Close();}catch(Exception ex){Error(ex);}}

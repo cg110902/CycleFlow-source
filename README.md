@@ -1,4 +1,4 @@
-# 轮换流程 CycleFlow 0.5
+# 轮换流程 CycleFlow 0.6
 
 可编辑的循环键盘流程 + 连点器。每步有 0–2 个并行动作，每个动作独立设置点按一次、连续点按或长按；全部动作完成后执行额外等待，再顺位执行下一步，末步后无限回环。连点器跟随启停键：开始循环即按设定间隔无限连点，支持两个连点按键（默认 C 和 0，各每 200ms 一次），停止即停，不占用流程步骤。
 
@@ -13,6 +13,10 @@
 - 无驱动时可明确选择标准输入；Interception 需要在真实 Windows 上确认安装并重启。
 - 不保证目标软件接受输入，不提供反作弊绕过，不需要也不建议关闭系统安全设置。
 - 应用没有联网、上传、登录或自动更新代码。
+
+## 0.6 方案导入 / 导出
+
+- 左侧新增"导入方案 / 导出方案"：导出把当前方案（含未保存修改）存为 `.json` 文件；导入支持单方案、多方案打包文件，也兼容程序自己的 `profiles.json` 备份。导入自动查重命名、逐项校验，并自动解决与连点器按键的冲突。配置主体仍在 `%LOCALAPPDATA%\CycleFlow-v02\profiles.json`。
 
 ## 0.5 连点器（跟随启停键，双按键）
 
@@ -37,7 +41,7 @@
 - `src/Native.cs`：独立线程的全局键盘钩子、线程安全物理键状态、双通道按键归属、SendInput / Interception 输出、系统热键注册、GetAsyncKeyState 轮询、权限检测。
 - `src/App.cs`：步骤列表、并行按键编辑、方案管理、连点器设置、浮窗、输入/目标保护、三层热键分发、启动提权。
 - `src/Store.cs`：配置、备份及日志。配置目录 `%LOCALAPPDATA%\CycleFlow-v02`。
-- `src/Tests.cs`：65 项引擎及校验测试（含 18 项连点器测试）。
+- `src/Tests.cs`：67 项引擎及校验测试（含导入导出往返测试）。
 - `vendor`：未修改的 Interception v1.0.1 发布包和对应源码。
 
 ## 自行构建
@@ -56,13 +60,13 @@ dotnet publish CycleFlow.csproj -c Release -r win-x64 --self-contained true -o r
 
 后一条仅构建 EXE；要使用驱动，需同时分发官方 `interception.dll` 和 `Drivers/install-interception.exe`，以及第三方许可和说明。
 
-本仓库附带 `.github/workflows/build.yml`：推送即会在 GitHub 的 Windows 真机上构建发布包、运行 65 项自测并上传构建产物。
+本仓库附带 `.github/workflows/build.yml`：推送即会在 GitHub 的 Windows 真机上构建发布包、运行 67 项自测并上传构建产物。
 
 `--selftest` 执行逻辑测试，退出码 0 表示通过。GUI 子系统 EXE 的输出可通过 PowerShell Start-Process 重定向收集。
 
 ## 验证边界
 
-65 项逻辑测试通过；GitHub Actions 的 Windows 真机（windows-latest）实际运行自包含 EXE 的 `--selftest` 作为构建门禁。0.2 曾在 Wine 10 环境验证界面与标准输入路径。
+67 项逻辑测试通过；GitHub Actions 的 Windows 真机（windows-latest）实际运行自包含 EXE 的 `--selftest` 作为构建门禁。0.2 曾在 Wine 10 环境验证界面与标准输入路径。
 
 **尚未在真实 Windows 上实测驱动发键、物理移动键保护、管理员权限目标、反作弊游戏兼容性。** 详见开发记录与用户说明。
 

@@ -51,6 +51,9 @@ namespace CycleTool {
    Check(c5.Held.Contains(ClickerEngine.Lane)&&c6.Held.Contains(ClickerEngine.Lane2),"two clickers hold their keys together");
    cl6.Tick(50);Check(!c6.Held.Contains(ClickerEngine.Lane2),"second clicker releases after hold");
    cl6.TurnOff();cl5.TurnOff();Check(!c5.Held.Contains(ClickerEngine.Lane)&&!c6.Held.Contains(ClickerEngine.Lane2),"stopping releases both clicker lanes");
+   var rt=new Profile();rt.Steps[0].Name="往返测试";var dec=Store.DecodeProfiles(Store.EncodeProfiles(new List<Profile>{rt}));
+   Check(dec.Count==1&&dec[0].GlobalKey=="F8"&&dec[0].Steps.Count==5&&dec[0].Steps[0].Name=="往返测试","profile export import round trip preserves steps");
+   Check(Store.DecodeProfiles(Store.EncodeProfiles(new List<Profile>{new Profile(),new Profile()})).Count==2,"wrapped multi profile decode");
    Console.WriteLine("ALL "+n+" TESTS PASSED");return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
  }
