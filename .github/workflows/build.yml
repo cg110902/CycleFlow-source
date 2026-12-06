@@ -78,3 +78,4 @@ jobs:
           git add -f $zip sha256.txt
           git commit -m "deliver package [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
+# CI: build win-x64 package, run selftest, deliver zip back to branch
