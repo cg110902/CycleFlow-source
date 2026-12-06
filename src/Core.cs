@@ -101,9 +101,9 @@ namespace CycleTool {
   public Snapshot Read(double now){lock(gate){return new Snapshot{Running=running,Waiting=waiting,Index=index,Loops=loops,Sent=sent,Error=error,Remaining=running?Math.Max(0,(waiting?waitEnd:started+Math.Max(p.Steps[index].A.Enabled?p.Steps[index].A.LengthMs:0,p.Steps[index].B.Enabled?p.Steps[index].B.LengthMs:0))-now)/1000:0};}}
  }
  public sealed class ClickerEngine {
-  public const int Lane=2;
-  readonly object gate=new object();readonly IFlowOutput output;Chord chord;double hz=10,pressMs=50;bool on,held;double next,release;long sent;string error="";
-  public ClickerEngine(IFlowOutput output){this.output=output;}
+  public const int Lane=2;public const int Lane2=3;
+  readonly object gate=new object();readonly IFlowOutput output;readonly int lane;Chord chord;double hz=10,pressMs=50;bool on,held;double next,release;long sent;string error="";
+  public ClickerEngine(IFlowOutput output,int lane){this.output=output;this.lane=lane;}
   public void Configure(Chord c,double frequency,double holdMs){lock(gate){chord=c;hz=Math.Max(1,Math.Min(500,frequency));pressMs=Math.Max(1,Math.Min(holdMs,500.0/hz));}}
   public bool On{get{lock(gate){return on;}}}
   public long Sent{get{lock(gate){return sent;}}}
@@ -111,11 +111,11 @@ namespace CycleTool {
   public double GetPressMs(){lock(gate){return pressMs;}}
   public string Describe(){lock(gate){return chord==null?"":chord+" · 每"+(1000.0/hz).ToString("0.#")+"ms";}}
   public void TurnOn(double now){lock(gate){if(chord==null)return;on=true;next=now;error="";}}
-  public void TurnOff(){lock(gate){on=false;if(held){try{output.Up(Lane);}catch{}held=false;}}}
+  public void TurnOff(){lock(gate){on=false;if(held){try{output.Up(lane);}catch{}held=false;}}}
   public void Tick(double now){lock(gate){if(!on||chord==null)return;try{
-   if(held){if(now<release)return;output.Up(Lane);held=false;}
+   if(held){if(now<release)return;output.Up(lane);held=false;}
    if(now<next)return;
-   output.Down(Lane,chord);held=true;sent++;release=now+pressMs;next=now+1000.0/hz;
-  }catch(Exception ex){error=ex.Message;on=false;if(held){try{output.Up(Lane);}catch{}held=false;}}}}
+   output.Down(lane,chord);held=true;sent++;release=now+pressMs;next=now+1000.0/hz;
+  }catch(Exception ex){error=ex.Message;on=false;if(held){try{output.Up(lane);}catch{}held=false;}}}}
  }
 }

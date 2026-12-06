@@ -14,15 +14,21 @@ namespace CycleTool {
   public bool Float{get;set;} public bool Sound{get;set;} public int FloatX{get;set;} public int FloatY{get;set;}
   public string[] Sounds{get;set;}
   public string ClickerKey{get;set;} public double ClickerIntervalMs{get;set;} public double ClickerMs{get;set;} public bool ClickerEnabled{get;set;} public bool ElevateOnStart{get;set;}
-  public Settings(){Profiles=new List<Profile>{new Profile()};Selected=0;Float=true;Sound=true;FloatX=50;FloatY=80;Sounds=new string[4];ClickerKey="C";ClickerIntervalMs=200;ClickerMs=50;ClickerEnabled=true;}
+  public string Clicker2Key{get;set;} public double Clicker2IntervalMs{get;set;} public double Clicker2Ms{get;set;} public bool Clicker2Enabled{get;set;}
+  public Settings(){Profiles=new List<Profile>{new Profile()};Selected=0;Float=true;Sound=true;FloatX=50;FloatY=80;Sounds=new string[4];ClickerKey="C";ClickerIntervalMs=200;ClickerMs=50;ClickerEnabled=true;Clicker2Key="0";Clicker2IntervalMs=200;Clicker2Ms=50;Clicker2Enabled=true;}
   static bool ValidKey(string s){try{Chord.Parse(s);return true;}catch{return false;}}
   public void NormalizeClicker(List<Profile> profiles){
    if(double.IsNaN(ClickerIntervalMs)||double.IsInfinity(ClickerIntervalMs)||ClickerIntervalMs<2||ClickerIntervalMs>1000)ClickerIntervalMs=200;
    if(double.IsNaN(ClickerMs)||double.IsInfinity(ClickerMs)||ClickerMs<1||ClickerMs>5000)ClickerMs=50;
    ClickerMs=Math.Min(ClickerMs,ClickerIntervalMs*.5);
-   if(!ValidKey(ClickerKey))ClickerKey="C";
+   if(double.IsNaN(Clicker2IntervalMs)||double.IsInfinity(Clicker2IntervalMs)||Clicker2IntervalMs<2||Clicker2IntervalMs>1000)Clicker2IntervalMs=200;
+   if(double.IsNaN(Clicker2Ms)||double.IsInfinity(Clicker2Ms)||Clicker2Ms<1||Clicker2Ms>5000)Clicker2Ms=50;
+   Clicker2Ms=Math.Min(Clicker2Ms,Clicker2IntervalMs*.5);
+   if(!ValidKey(ClickerKey))ClickerKey="C";if(!ValidKey(Clicker2Key))Clicker2Key="0";
    if(profiles!=null){var g=new List<int>();foreach(var p in profiles){if(p==null||string.IsNullOrWhiteSpace(p.GlobalKey))continue;try{g.Add(Chord.Parse(p.GlobalKey).Key);}catch{}}
-    try{if(g.Contains(Chord.Parse(ClickerKey).Key))ClickerKey="C";}catch{}}}
+    try{if(g.Contains(Chord.Parse(ClickerKey).Key))ClickerKey="C";}catch{}
+    try{if(g.Contains(Chord.Parse(Clicker2Key).Key))Clicker2Key="0";}catch{}
+    try{if(Chord.Parse(Clicker2Key).Key==Chord.Parse(ClickerKey).Key)Clicker2Key="0";}catch{}}}
  }
  public static class Store {
   public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CycleFlow-v02");
