@@ -13,7 +13,7 @@ namespace CycleTool {
   readonly List<int> owned=new List<int>(); readonly HashSet<int> swallowed=new HashSet<int>();
   IntPtr hook,context; HookProc callback; Thread hookThread;uint hookThreadId; public Func<int,bool,bool,bool,bool> OnKey;
   public bool DriverReady {get;private set;} public bool UseDriver {get;set;} public int Device {get;set;}
-  public List<int> Devices=new List<int>(); public string DriverError=""; public bool Capture;
+  public List<int> Devices=new List<int>(); public string DriverError=""; public string HookError=""; public bool Capture;
   public NativeInput(bool preview){Device=1;if(preview)return;
    try{context=interception_create_context();if(context!=IntPtr.Zero){
     IntPtr buffer=Marshal.AllocHGlobal(2048);try{for(int i=1;i<=10;i++)if(interception_get_hardware_id(context,i,buffer,2048)>0)Devices.Add(i);}finally{Marshal.FreeHGlobal(buffer);}
@@ -23,7 +23,7 @@ namespace CycleTool {
    Exception hookError=null;using(var ready=new ManualResetEvent(false)){
     hookThread=new Thread(()=>{try{hookThreadId=GetCurrentThreadId();callback=Hook;hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)throw new Exception("无法注册全局键盘钩子："+Marshal.GetLastWin32Error());}catch(Exception ex){hookError=ex;}finally{ready.Set();}if(hookError==null)Application.Run();}){IsBackground=true,Name="Keyboard hook pump"};
     hookThread.SetApartmentState(ApartmentState.STA);hookThread.Start();ready.WaitOne();
-   }if(hookError!=null)throw hookError;
+   }if(hookError!=null)HookError=hookError.Message;
   }
   bool RemovePhysical(int key){byte ignored;return physical.TryRemove(key,out ignored);}
 
@@ -98,5 +98,19 @@ namespace CycleTool {
   [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern void interception_destroy_context(IntPtr c);
   [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern uint interception_get_hardware_id(IntPtr c,int device,IntPtr buffer,uint size);
   [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern int interception_send(IntPtr c,int device,ref Stroke stroke,uint count);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll",SetLastError=true)] internal static extern bool RegisterHotKey(IntPtr hWnd,int id,uint fsModifiers,uint vk);
+  [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hWnd,int id);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint pid);
+  [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
+  [DllImport("advapi32.dll",SetLastError=true)] static extern bool GetTokenInformation(IntPtr token,int info,out uint value,int length,out int returned);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static bool KeyPhysical(int vk){return (GetAsyncKeyState(vk)&0x8000)!=0;}
+  public static bool IsElevated(){IntPtr t;if(!OpenProcessToken(GetCurrentProcess(),0x0008,out t))return false;try{int r;uint v;return GetTokenInformation(t,20,out v,4,out r)&&v!=0;}catch{return false;}finally{CloseHandle(t);}}
+  public static bool ForegroundLikelyElevated(){try{uint pid;IntPtr w=GetForegroundWindow();if(w==IntPtr.Zero||GetWindowThreadProcessId(w,out pid)==0||pid==0)return false;if(pid==GetCurrentProcessId())return false;
+   IntPtr p=OpenProcess(0x0400,false,pid);if(p==IntPtr.Zero)return Marshal.GetLastWin32Error()==5;CloseHandle(p);return false;}catch{return false;}}
  }
 }

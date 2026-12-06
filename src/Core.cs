@@ -73,8 +73,7 @@ namespace CycleTool {
    }
   }
  }
- public interface IFlowOutput {void Down(int lane,Chord c);void Up(int lane);}
- public sealed class Snapshot {public bool Running,Waiting;public int Index;public long Loops,Sent;public double Remaining;public string Error;}
+ public interface IFlowOutput {void Down(int lane,Chord c);void Up(int lane);} public sealed class Snapshot {public bool Running,Waiting;public int Index;public long Loops,Sent;public double Remaining;public string Error;}
  public sealed class FlowEngine {
   readonly object gate=new object();readonly IFlowOutput output;Profile p;bool running,waiting,pending;int index=-1;long loops,sent;double waitEnd,started;string error="";
   class Lane {public ActionSpec Spec;public Chord Key;public double End,Next,Release;public bool Held,Done,Fired;}
@@ -100,5 +99,23 @@ namespace CycleTool {
    if(lanes.All(l=>l.Done)){double end=started+Math.Max(p.Steps[index].A.Enabled?p.Steps[index].A.LengthMs:0,p.Steps[index].B.Enabled?p.Steps[index].B.LengthMs:0);waitEnd=end+p.Steps[index].WaitSeconds*1000;waiting=true;if(now>=waitEnd)Advance(now);}
   }catch(Exception ex){error=ex.Message;try{StopInternal();}catch{}running=false;}}}
   public Snapshot Read(double now){lock(gate){return new Snapshot{Running=running,Waiting=waiting,Index=index,Loops=loops,Sent=sent,Error=error,Remaining=running?Math.Max(0,(waiting?waitEnd:started+Math.Max(p.Steps[index].A.Enabled?p.Steps[index].A.LengthMs:0,p.Steps[index].B.Enabled?p.Steps[index].B.LengthMs:0))-now)/1000:0};}}
+ }
+ public sealed class ClickerEngine {
+  public const int Lane=2;
+  readonly object gate=new object();readonly IFlowOutput output;Chord chord;double hz=10,pressMs=50;bool on,held;double next,release;long sent;string error="";
+  public ClickerEngine(IFlowOutput output){this.output=output;}
+  public void Configure(Chord c,double frequency,double holdMs){lock(gate){chord=c;hz=Math.Max(1,Math.Min(500,frequency));pressMs=Math.Max(1,Math.Min(holdMs,500.0/hz));}}
+  public bool On{get{lock(gate){return on;}}}
+  public long Sent{get{lock(gate){return sent;}}}
+  public string Error{get{lock(gate){return error;}}}
+  public double GetPressMs(){lock(gate){return pressMs;}}
+  public string Describe(){lock(gate){return chord==null?"":chord+" · "+hz.ToString("0.#")+"Hz";}}
+  public void TurnOn(double now){lock(gate){if(chord==null)return;on=true;next=now;error="";}}
+  public void TurnOff(){lock(gate){on=false;if(held){try{output.Up(Lane);}catch{}held=false;}}}
+  public void Tick(double now){lock(gate){if(!on||chord==null)return;try{
+   if(held){if(now<release)return;output.Up(Lane);held=false;}
+   if(now<next)return;
+   output.Down(Lane,chord);held=true;sent++;release=now+pressMs;next=now+1000.0/hz;
+  }catch(Exception ex){error=ex.Message;on=false;if(held){try{output.Up(Lane);}catch{}held=false;}}}}
  }
 }

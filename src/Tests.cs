@@ -31,6 +31,16 @@ namespace CycleTool {
    Reject(()=>{var q=new Profile();q.Steps[0].WaitSeconds=double.NaN;q.Validate();},"NaN rejected");
    p=new Profile();var copy=p.Clone();copy.Steps[0].A.Key="Z";Check(p.Steps[0].A.Key=="F5","deep copy preserves original");Check(Chord.Parse("Ctrl+0").ToString()=="Ctrl+0","zero chord normalization");Reject(()=>Chord.Parse("Pause"),"emergency key cannot be output");
    e.Apply(new Profile());Check(!e.Key((int)Keys.F8,true,false,false,0),"global modifiers match exactly");
+   var ck=new Fake();var cl=new ClickerEngine(ck);Check(!cl.On,"clicker starts off");
+   cl.Configure(Chord.Parse("C"),10,50);cl.TurnOn(0);Check(cl.On,"clicker turns on");
+   cl.Tick(0);Check(ck.Held.Contains(ClickerEngine.Lane)&&ck.Log.Contains("2+C"),"clicker presses its key on its own lane");
+   cl.Tick(49);Check(ck.Held.Contains(ClickerEngine.Lane),"clicker holds through press window");
+   cl.Tick(50);Check(!ck.Held.Contains(ClickerEngine.Lane),"clicker releases after hold");
+   cl.Tick(99);Check(!ck.Held.Contains(ClickerEngine.Lane),"clicker waits out the rest of the period");
+   cl.Tick(100);Check(ck.Log.Count(x=>x=="2+C")==2,"clicker repeats indefinitely");
+   cl.TurnOff();Check(!cl.On&&!ck.Held.Contains(ClickerEngine.Lane),"clicker off releases held key");
+   cl.Configure(Chord.Parse("C"),10,5000);Check(cl.GetPressMs()==50,"hold clamped to half period");
+   ck.Fail=true;cl.Configure(Chord.Parse("C"),10,50);cl.TurnOn(0);cl.Tick(0);Check(!cl.On&&ck.Held.Count==0&&cl.Error!="","clicker output failure stops and releases");ck.Fail=false;
    Console.WriteLine("ALL "+n+" TESTS PASSED");return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
  }

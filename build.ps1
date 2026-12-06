@@ -19,6 +19,7 @@ try {
 Copy-Item 'docs\*' $out -Recurse -Force
 New-Item -ItemType Directory -Force (Join-Path $out 'third-party') | Out-Null
 Copy-Item 'vendor\Interception-source.zip' (Join-Path $out 'third-party') -Force
+New-Item -ItemType Directory -Force (Join-Path $out 'licenses') | Out-Null
 Copy-Item 'LICENSE' (Join-Path $out 'licenses\CycleKey-MIT.txt') -Force
 Get-FileHash (Join-Path $out 'CycleFlow.exe') -Algorithm SHA256 | Format-List
 Write-Host 'Build complete: release\CycleFlow.exe (self-contained Windows x64)'

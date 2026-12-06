@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+    branches: [ 'arena/**' ]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build release package
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Run selftest on real Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\release\CycleFlow.exe" -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput selftest-out.log -RedirectStandardError selftest-err.log
+          Get-Content selftest-out.log | Select-Object -Last 2
+          if ($p.ExitCode -ne 0) { Get-Content selftest-err.log; exit 1 }
+
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: CycleFlow-0.3-win-x64
+          path: release/

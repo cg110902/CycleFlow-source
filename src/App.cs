@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Diagnostics;
 using System.IO;
@@ -20,8 +21,8 @@ namespace CycleTool {
  }
  public sealed class FloatWindow:Form {
   Label text; Point drag; public Action<Point> Moved;
-  public FloatWindow(){FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;ShowInTaskbar=false;TopMost=true;Size=new Size(255,68);BackColor=Theme.Bg;Opacity=.94;
-   text=Theme.Label("● 待机",12,7,231,54,this,Theme.Orange,11,true);
+  public FloatWindow(){FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;ShowInTaskbar=false;TopMost=true;Size=new Size(320,68);BackColor=Theme.Bg;Opacity=.94;
+   text=Theme.Label("● 待机",12,7,296,54,this,Theme.Orange,11,true);
    MouseEventHandler down=(s,e)=>{if(e.Button==MouseButtons.Left)drag=e.Location;};
    MouseEventHandler move=(s,e)=>{if(e.Button==MouseButtons.Left){Location=new Point(Left+e.X-drag.X,Top+e.Y-drag.Y);if(Moved!=null)Moved(Location);}};
    MouseDown+=down;MouseMove+=move;text.MouseDown+=down;text.MouseMove+=move;
@@ -43,6 +44,28 @@ namespace CycleTool {
     try{candidate=Chord.Parse(k).ToString();value.Text=candidate;ok.Focus();}catch(Exception ex){value.Font=Theme.Font(9);value.Text=ex.Message;}e.SuppressKeyPress=true;};
   }
  }
+ public sealed class ClickerDialog:Form {
+  public string KeyText,HotkeyText;public double Hz,Ms;
+  Button key,hotkey;NumericUpDown hz,ms;string globalKey;
+  public ClickerDialog(string k,string hk,double h,double m,string gkey){Text="连点器设置";Font=Theme.Font();Size=new Size(560,370);StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;BackColor=Theme.Panel;ForeColor=Theme.Text;
+   globalKey=gkey;
+   Theme.Label("全程无限循环点击一个按键 · 独立于流程步骤",20,14,510,30,this,Theme.Text,12,true);
+   Theme.Label("连按的按键",20,60,120,30,this,Theme.Text);key=Theme.Button(k,150,56,150,36,this,()=>Record(key));key.Font=Theme.Font(13,true);
+   Theme.Label("启停快捷键",300,60,120,30,this,Theme.Text);hotkey=Theme.Button(hk,430,56,100,36,this,()=>Record(hotkey));hotkey.Font=Theme.Font(13,true);
+   Theme.Label("频率（Hz）",20,116,120,28,this);hz=Num(150,114,120,1,500,0);
+   Theme.Label("每次按住（ms）",300,116,130,28,this);ms=Num(430,114,100,1,5000,0);
+   Theme.Label("连点器快捷键负责开关连点；流程启停键（"+gkey+"）只控制流程，两者互不影响；Pause 同时急停两者。\n按住时长超过点击周期一半时自动缩短，保证松开间隙；连点器按键和快捷键不能与流程启停键相同。",20,156,510,52,this,null,9);
+   var cancel=Theme.Button("取消",420,290,110,32,this,()=>DialogResult=DialogResult.Cancel);CancelButton=cancel;
+  }
+  void Record(Button b){using(var d=new CaptureDialog(b.Text)){if(d.ShowDialog(this)==DialogResult.OK)b.Text=d.Result;}}
+  void Apply(){try{var kc=Chord.Parse(key.Text);var hc=Chord.Parse(hotkey.Text);var g=Chord.Parse(globalKey);
+   if(kc.Key==hc.Key)throw new Exception("连点按键和启停快捷键不能相同。");
+   if(kc.Key==g.Key||hc.Key==g.Key)throw new Exception("连点器按键和快捷键都不能与流程启停键相同。");
+   KeyText=key.Text;HotkeyText=hotkey.Text;Hz=(double)hz.Value;Ms=(double)ms.Value;DialogResult=DialogResult.OK;
+  }catch(Exception ex){MessageBox.Show(this,ex.Message,"无法应用",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
+  NumericUpDown Num(int x,int y,int w,decimal min,decimal max,int dec){var n=new NumericUpDown{Bounds=new Rectangle(x,y,w,29),Minimum=min,Maximum=max,DecimalPlaces=dec,BackColor=Theme.Field,ForeColor=Theme.Text,BorderStyle=BorderStyle.FixedSingle};Controls.Add(n);return n;}
+ }
+ public sealed class HotkeyWatch{public int Id;public Chord Chord;public bool Registered;public bool Prev;}
  public sealed class ActionEditor:Panel {
   CheckBox enabled;Button key;ComboBox mode;NumericUpDown seconds,hz,press;bool loading;
   public Action Changed;public Action<Button> Record;
@@ -66,29 +89,36 @@ namespace CycleTool {
   ActionEditor actionA,actionB;Button hotkey,run;Label state,detail,saveState,editorTitle,backendLabel,footer;FloatWindow floating;
   System.Windows.Forms.Timer timer;readonly Stopwatch clock=Stopwatch.StartNew();readonly AutoResetEvent wake=new AutoResetEvent(false);
   Thread worker;volatile bool closing;bool loading;volatile bool dirty,capture;int selected=-1;IntPtr target;volatile bool targetLocked;int captureTicks;bool previousRunning;
-  public MainForm(bool preview){settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.2";ClientSize=new Size(1220,744);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
-   Build();native=new NativeInput(preview);engine=new FlowEngine(native,draft);native.OnKey=(k,c,a,s)=>{if(capture||closing)return false;if(dirty&&k!=(int)Keys.Pause)return false;bool used=k==(int)Keys.Pause||Chord.Parse(draft.GlobalKey).Match(k,c,a,s);if(used)try{BeginInvoke((Action)(()=>{if(closing)return;engine.Key(k,c,a,s,clock.Elapsed.TotalMilliseconds);wake.Set();}));}catch{return false;}return used;};
+  ClickerEngine clicker;Button clickerBtn;Label clickerInfo;volatile HotkeyWatch[] watches;string hotkeyRegFail="";bool adminRestart,warnedElevated;double lastFlowHot=-1e7,lastClickerHot=-1e7,lastPauseHot=-1e7;
+  public MainForm(bool preview){settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.3";ClientSize=new Size(1220,784);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
+   Build();native=new NativeInput(preview);engine=new FlowEngine(native,draft);clicker=new ClickerEngine(native);clicker.Configure(Chord.Parse(settings.ClickerKey),settings.ClickerHz,settings.ClickerMs);
+   native.OnKey=(k,c,a,s)=>{if(capture||closing)return false;var ws=watches;if(ws==null)return false;int hit=0;foreach(var w in ws)if(w.Chord.Match(k,c,a,s)){if(!w.Registered)hit=w.Id;break;}
+    if(hit==0||(hit==1&&dirty))return false;
+    try{BeginInvoke((Action)(()=>HandleHotkeyPress(hit)));}catch{return false;}return true;};
    backendLabel.Text=native.DriverReady?"● Interception 驱动已连接":"● 标准输入 · 无驱动";backendLabel.ForeColor=native.DriverReady?Theme.Green:Theme.Orange;
    floating=new FloatWindow();floating.Location=new Point(settings.FloatX,settings.FloatY);if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(new Rectangle(floating.Location,floating.Size))))floating.Location=new Point(50,80);floating.Moved=p=>{settings.FloatX=p.X;settings.FloatY=p.Y;};
-   RefreshSchemes();Rebuild(0);timer=new System.Windows.Forms.Timer{Interval=50};timer.Tick+=(s,e)=>RefreshState();
+   RefreshSchemes();Rebuild(0);RefreshHotkeys();UpdateClickerUi();timer=new System.Windows.Forms.Timer{Interval=50};timer.Tick+=(s,e)=>RefreshState();
    Shown+=(s,e)=>{if(preview){Close();return;}NativeInput.timeBeginPeriod(1);worker=new Thread(Work){IsBackground=true};worker.Start();timer.Start();if(settings.Float)floating.Show(this);if(Store.LoadWarning!="")MessageBox.Show(this,Store.LoadWarning);};
-   FormClosing+=(s,e)=>{if(!preview&&!Discard()){e.Cancel=true;return;}closing=true;timer.Stop();engine.Stop();wake.Set();if(worker!=null)worker.Join(2000);floating.Close();native.Dispose();if(!preview){NativeInput.timeEndPeriod(1);Persist();}};
+   FormClosing+=(s,e)=>{if(!preview&&!adminRestart&&!Discard()){e.Cancel=true;return;}closing=true;timer.Stop();clicker.TurnOff();engine.Stop();UnregisterOSHotkeys();wake.Set();if(worker!=null)worker.Join(2000);floating.Close();native.Dispose();if(!preview){NativeInput.timeEndPeriod(1);Persist();}};
   }
   void Build(){
    var header=new Panel{Bounds=new Rectangle(16,12,1188,48),BackColor=Color.FromArgb(19,20,37)};Controls.Add(header);
-   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.2",230,0,200,48,header,null,10);
+   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.3",230,0,200,48,header,null,10);
    backendLabel=Theme.Label("输入后端",685,0,280,48,header,null,10);Theme.Button("输入 / 安全",982,9,118,31,header,Safety);Theme.Button("说明",1109,9,65,31,header,Help);
-   var side=new Panel{Bounds=new Rectangle(16,76,206,650),BackColor=Theme.Panel};Controls.Add(side);
+   var side=new Panel{Bounds=new Rectangle(16,76,206,690),BackColor=Theme.Panel};Controls.Add(side);
    Theme.Label("流程方案",16,12,175,24,side,null,10,true);schemes=new ComboBox{Bounds=new Rectangle(16,42,174,29),DropDownStyle=ComboBoxStyle.DropDownList,BackColor=Theme.Field,ForeColor=Theme.Text,FlatStyle=FlatStyle.Flat};side.Controls.Add(schemes);
-   schemes.SelectedIndexChanged+=(s,e)=>{if(loading||schemes.SelectedIndex<0||schemes.SelectedIndex==settings.Selected)return;int i=schemes.SelectedIndex;if(!Discard()){RefreshSchemes();return;}Stop();settings.Selected=i;draft=settings.Profiles[i].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);Persist();};
+   schemes.SelectedIndexChanged+=(s,e)=>{if(loading||schemes.SelectedIndex<0||schemes.SelectedIndex==settings.Selected)return;int i=schemes.SelectedIndex;if(!Discard()){RefreshSchemes();return;}Stop();settings.Selected=i;draft=settings.Profiles[i].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);RefreshHotkeys();Persist();};
    Theme.Button("新建",16,85,52,28,side,()=>Manage("new"));Theme.Button("复制",77,85,52,28,side,()=>Manage("copy"));Theme.Button("删除",138,85,52,28,side,()=>Manage("delete"));Theme.Button("重命名方案",16,122,174,28,side,()=>Manage("rename"));
    Theme.Label("流程启 / 停键",16,174,176,24,side,null,10,true);hotkey=Theme.Button("F8",16,207,174,45,side,()=>RecordHotkey());hotkey.Font=Theme.Font(17,true);hotkey.ForeColor=Theme.Accent;
    run=Theme.Button("▶ 开始循环",16,270,174,48,side,Toggle,Theme.Accent);run.Font=Theme.Font(13,true);
    Theme.Button("■ 紧急停止",16,330,174,38,side,Stop,Theme.Red);Theme.Label("固定急停：Pause",16,373,175,24,side,null,9);
-   floatCheck=new CheckBox{Text="显示置顶浮窗",Checked=settings.Float,ForeColor=Theme.Text,Bounds=new Rectangle(16,425,175,29)};side.Controls.Add(floatCheck);floatCheck.CheckedChanged+=(s,e)=>{settings.Float=floatCheck.Checked;if(floating!=null){if(floatCheck.Checked)floating.Show(this);else floating.Hide();}};
-   var soundCheck=new CheckBox{Text="启停提示音",Checked=settings.Sound,ForeColor=Theme.Text,Bounds=new Rectangle(16,459,175,27)};side.Controls.Add(soundCheck);soundCheck.CheckedChanged+=(s,e)=>settings.Sound=soundCheck.Checked;
-   Theme.Label("无限循环 · 从上到下执行\n停止后重新开始将回到首步",16,492,176,52,side,null,9);
-   Theme.Button("保存并应用流程",16,554,174,39,side,Save,Theme.Accent);saveState=Theme.Label("已保存",16,602,178,32,side,Theme.Green,9);
+   floatCheck=new CheckBox{Text="显示置顶浮窗",Checked=settings.Float,ForeColor=Theme.Text,Bounds=new Rectangle(16,419,175,29)};side.Controls.Add(floatCheck);floatCheck.CheckedChanged+=(s,e)=>{settings.Float=floatCheck.Checked;if(floating!=null){if(floatCheck.Checked)floating.Show(this);else floating.Hide();}};
+   var soundCheck=new CheckBox{Text="启停提示音",Checked=settings.Sound,ForeColor=Theme.Text,Bounds=new Rectangle(16,449,175,27)};side.Controls.Add(soundCheck);soundCheck.CheckedChanged+=(s,e)=>settings.Sound=soundCheck.Checked;
+   Theme.Label("连点器（独立功能）",16,484,176,24,side,Theme.Text,10,true);
+   clickerBtn=Theme.Button("○ 连点器 · 关",16,510,174,36,side,ToggleClicker);clickerBtn.Font=Theme.Font(11,true);
+   Theme.Button("连点器设置…",16,552,174,28,side,ClickerSettings);
+   clickerInfo=Theme.Label("",16,584,178,22,side,null,8);
+   Theme.Button("保存并应用流程",16,612,174,39,side,Save,Theme.Accent);saveState=Theme.Label("已保存",16,654,178,30,side,Theme.Green,9);
    Theme.Label("执行顺序",240,77,200,30,this,Theme.Text,13,true);Theme.Label("勾选启用步骤 · 双键同时开始",418,79,261,26,this,null,9);
    list=new ListView{Bounds=new Rectangle(240,116,442,465),View=View.Details,FullRowSelect=true,HideSelection=false,CheckBoxes=true,MultiSelect=false,BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,HeaderStyle=ColumnHeaderStyle.Nonclickable,Font=Theme.Font(10)};
    var rowImages=new ImageList{ImageSize=new Size(1,40),ColorDepth=ColorDepth.Depth32Bit};rowImages.Images.Add(new Bitmap(1,40));list.SmallImageList=rowImages;list.OwnerDraw=true;
@@ -99,8 +129,8 @@ namespace CycleTool {
    list.SelectedIndexChanged+=(s,e)=>{if(loading||list.SelectedIndices.Count==0)return;selected=list.SelectedIndices[0];LoadEditor();};
    list.ItemCheck+=(s,e)=>{if(loading)return;if(e.Index<draft.Steps.Count&&draft.Steps[e.Index].Enabled!=(e.NewValue==CheckState.Checked)){draft.Steps[e.Index].Enabled=e.NewValue==CheckState.Checked;loading=true;if(selected==e.Index)stepEnabled.Checked=e.NewValue==CheckState.Checked;loading=false;Changed();}};
    Theme.Button("＋ 添加",240,594,88,32,this,Add);Theme.Button("复制步骤",337,594,98,32,this,CopyStep);Theme.Button("删除",444,594,70,32,this,Delete);Theme.Button("↑",523,594,72,32,this,()=>MoveStep(-1));Theme.Button("↓",604,594,78,32,this,()=>MoveStep(1));
-   var runtime=new Panel{Bounds=new Rectangle(240,640,442,86),BackColor=Theme.Panel};Controls.Add(runtime);state=Theme.Label("● 等待开始",14,6,414,31,runtime,Theme.Text,12,true);detail=Theme.Label("F8 开始流程；Pause 随时急停",14,40,414,34,runtime,null,9);
-   var editor=new Panel{Bounds=new Rectangle(700,76,504,650),BackColor=Theme.Panel};Controls.Add(editor);
+   var runtime=new Panel{Bounds=new Rectangle(240,656,442,90),BackColor=Theme.Panel};Controls.Add(runtime);state=Theme.Label("● 等待开始",14,6,414,31,runtime,Theme.Text,12,true);detail=Theme.Label("流程启停键开始循环；连点器快捷键控制连点；Pause 急停全部",14,40,414,34,runtime,null,9);
+   var editor=new Panel{Bounds=new Rectangle(700,76,504,690),BackColor=Theme.Panel};Controls.Add(editor);
    editorTitle=Theme.Label("步骤编辑",16,10,285,29,editor,Theme.Text,13,true);stepEnabled=new CheckBox{Text="启用此步骤",Bounds=new Rectangle(360,12,132,28),ForeColor=Theme.Text};editor.Controls.Add(stepEnabled);
    stepName=new TextBox{Bounds=new Rectangle(16,53,472,30),BackColor=Theme.Field,ForeColor=Theme.Text,MaxLength=60,BorderStyle=BorderStyle.FixedSingle};editor.Controls.Add(stepName);
    actionA=new ActionEditor("按键 A"){Location=new Point(16,101)};actionB=new ActionEditor("按键 B（与 A 并行）"){Location=new Point(16,305)};editor.Controls.Add(actionA);editor.Controls.Add(actionB);
@@ -109,9 +139,44 @@ namespace CycleTool {
    Theme.Label("可只启用 A，也可 A+B；两者都关时可作为纯等待步骤。\n先完成较短动作，等较长动作结束，再进入额外等待。",16,556,472,51,editor,null,9);
    Theme.Label("所有修改均需点击左侧“保存并应用流程”。",16,611,472,26,editor,Theme.Orange,9);
    stepName.TextChanged+=(s,e)=>EditorChanged();stepEnabled.CheckedChanged+=(s,e)=>EditorChanged();wait.ValueChanged+=(s,e)=>EditorChanged();
-   footer=Theme.Label("",240,727,965,17,this,null,8);
+   footer=Theme.Label("",240,767,965,17,this,null,8);
   }
   void Stop(){if(engine!=null)engine.Stop();}
+  void RefreshHotkeys(){var list=new List<HotkeyWatch>();try{list.Add(new HotkeyWatch{Id=1,Chord=Chord.Parse(draft.GlobalKey)});}catch{}
+   try{list.Add(new HotkeyWatch{Id=2,Chord=Chord.Parse(settings.ClickerHotkey)});}catch{}
+   list.Add(new HotkeyWatch{Id=3,Chord=new Chord{Key=(int)Keys.Pause}});
+   var old=watches;foreach(var w in list){if(old!=null)foreach(var o in old)if(o.Id==w.Id&&o.Chord.Key==w.Chord.Key&&o.Chord.Ctrl==w.Chord.Ctrl&&o.Chord.Alt==w.Chord.Alt&&o.Chord.Shift==w.Chord.Shift)w.Prev=o.Prev;}
+   watches=list.ToArray();RegisterOSHotkeys();}
+  void RegisterOSHotkeys(){if(preview||closing||!IsHandleCreated||watches==null)return;UnregisterOSHotkeys();hotkeyRegFail="";
+   foreach(var w in watches){uint mod=(uint)((w.Chord.Ctrl?2:0)|(w.Chord.Alt?1:0)|(w.Chord.Shift?4:0))|0x4000u;w.Registered=NativeInput.RegisterHotKey(Handle,w.Id,mod,(uint)w.Chord.Key);if(!w.Registered)hotkeyRegFail+=(hotkeyRegFail==""?"":"、")+w.Chord.ToString();}}
+  void UnregisterOSHotkeys(){if(preview||!IsHandleCreated||watches==null)return;foreach(var w in watches){if(w.Registered)NativeInput.UnregisterHotKey(Handle,w.Id);w.Registered=false;}}
+  protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);RegisterOSHotkeys();}
+  protected override void OnHandleDestroyed(EventArgs e){base.OnHandleDestroyed(e);UnregisterOSHotkeys();}
+  protected override void WndProc(ref Message m){if(m.Msg==0x0312){if(!closing&&!capture)HandleHotkeyPress((int)m.WParam.ToInt64());m.Result=IntPtr.Zero;return;}base.WndProc(ref m);}
+  void HandleHotkeyPress(int id){if(capture||closing)return;double now=clock.Elapsed.TotalMilliseconds;
+   if(id==1){if(dirty||now-lastFlowHot<80)return;lastFlowHot=now;engine.Toggle(now);wake.Set();}
+   else if(id==2){if(now-lastClickerHot<80)return;lastClickerHot=now;ToggleClicker();}
+   else{if(now-lastPauseHot<80)return;lastPauseHot=now;engine.Stop();clicker.TurnOff();wake.Set();}}
+  void ToggleClicker(){if(clicker.On)clicker.TurnOff();else clicker.TurnOn(clock.Elapsed.TotalMilliseconds);wake.Set();UpdateClickerUi();}
+  void UpdateClickerUi(){if(clickerBtn==null)return;clickerBtn.Text=clicker.On?"■ 连点器 · 开":"○ 连点器 · 关";clickerBtn.ForeColor=clicker.On?Theme.Green:Theme.Text;
+   clickerInfo.Text="键 "+settings.ClickerKey+" · "+settings.ClickerHz.ToString("0.#")+"Hz · 切换键 "+settings.ClickerHotkey;}
+  void PollHotkeys(){var ws=watches;if(ws==null||capture||closing)return;bool cd=NativeInput.KeyPhysical(17),ad=NativeInput.KeyPhysical(18),sd=NativeInput.KeyPhysical(16);
+   foreach(var w in ws){if(w.Registered)continue;bool down=cd==w.Chord.Ctrl&&ad==w.Chord.Alt&&sd==w.Chord.Shift&&NativeInput.KeyPhysical(w.Chord.Key);
+    if(down&&!w.Prev){int id=w.Id;try{BeginInvoke((Action)(()=>HandleHotkeyPress(id)));}catch{}}
+    w.Prev=down;}}
+  void BeginCapture(){capture=true;native.Capture=true;UnregisterOSHotkeys();}
+  void EndCapture(){capture=false;native.Capture=false;if(!closing)RefreshHotkeys();}
+  void ClickerSettings(){BeginCapture();if(clicker.On)clicker.TurnOff();
+   try{using(var f=new ClickerDialog(settings.ClickerKey,settings.ClickerHotkey,settings.ClickerHz,settings.ClickerMs,draft.GlobalKey)){
+    if(f.ShowDialog(this)==DialogResult.OK)try{var hc=Chord.Parse(f.HotkeyText);
+     foreach(var st in draft.Steps)foreach(var a in new[]{st.A,st.B})if(a.Enabled&&Chord.Parse(a.Key).Key==hc.Key)throw new Exception("连点器快捷键与流程动作按键相同，请更换其中一个。");
+     settings.ClickerKey=f.KeyText;settings.ClickerHotkey=f.HotkeyText;settings.ClickerHz=f.Hz;settings.ClickerMs=f.Ms;Store.Save(settings);
+     clicker.Configure(Chord.Parse(settings.ClickerKey),settings.ClickerHz,settings.ClickerMs);UpdateClickerUi();
+    }catch(Exception ex){Error(ex);}
+   }}finally{EndCapture();}}
+  void RestartAsAdmin(){if(MessageBox.Show(this,"将以管理员权限重新启动 CycleFlow。\n配置自动保留，重启后需重新选择目标窗口。是否继续？","管理员重启",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+   try{string exe=Process.GetCurrentProcess().MainModule.FileName;if(string.IsNullOrEmpty(exe))throw new Exception("无法定位程序文件。");
+    Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,Verb="runas"});adminRestart=true;Close();}catch(Exception ex){Error(ex);}}
   void Changed(){if(loading)return;Stop();dirty=true;saveState.Text="● 未保存 · 请保存后运行";saveState.ForeColor=Theme.Orange;}
   void RefreshSchemes(){loading=true;schemes.Items.Clear();foreach(var p in settings.Profiles)schemes.Items.Add(p.Name);schemes.SelectedIndex=settings.Selected;loading=false;}
   string KeysText(Step s){return string.Join(" + ",new[]{s.A.Enabled?s.A.Key:null,s.B.Enabled?s.B.Key:null}.Where(x=>x!=null).ToArray());}
@@ -123,24 +188,40 @@ namespace CycleTool {
   void CopyStep(){if(selected<0)return;Stop();var s=draft.Steps[selected].Clone();s.Name+=" 副本";draft.Steps.Insert(selected+1,s);Changed();Rebuild(selected+1);}
   void Delete(){if(draft.Steps.Count<=1){MessageBox.Show(this,"至少保留一个步骤。");return;}Stop();draft.Steps.RemoveAt(selected);Changed();Rebuild(selected);}
   void MoveStep(int d){int n=selected+d;if(n<0||n>=draft.Steps.Count)return;Stop();var s=draft.Steps[selected];draft.Steps.RemoveAt(selected);draft.Steps.Insert(n,s);Changed();Rebuild(n);}
-  void RecordAction(Button b,ActionEditor a){Stop();capture=true;native.Capture=true;try{using(var dlg=new CaptureDialog(b.Text)){if(dlg.ShowDialog(this)==DialogResult.OK){b.Text=dlg.Result;a.Recorded();EditorChanged();}}}finally{capture=false;native.Capture=false;}}
-  void RecordHotkey(){Stop();capture=true;native.Capture=true;try{using(var dlg=new CaptureDialog(draft.GlobalKey)){if(dlg.ShowDialog(this)==DialogResult.OK){draft.GlobalKey=dlg.Result;hotkey.Text=dlg.Result;Changed();}}}finally{capture=false;native.Capture=false;}}
-  void Save(){Stop();try{draft.Validate();var old=settings.Profiles[settings.Selected];settings.Profiles[settings.Selected]=draft.Clone();try{Store.Save(settings);}catch{settings.Profiles[settings.Selected]=old;throw;}engine.Apply(draft);dirty=false;saveState.Text="✓ 已保存 · 可按 "+draft.GlobalKey+" 开始";saveState.ForeColor=Theme.Green;}catch(Exception ex){Error(ex);}}
+  void RecordAction(Button b,ActionEditor a){Stop();BeginCapture();try{using(var dlg=new CaptureDialog(b.Text)){if(dlg.ShowDialog(this)==DialogResult.OK){b.Text=dlg.Result;a.Recorded();EditorChanged();}}}finally{EndCapture();}}
+  void RecordHotkey(){Stop();BeginCapture();try{using(var dlg=new CaptureDialog(draft.GlobalKey)){if(dlg.ShowDialog(this)==DialogResult.OK){draft.GlobalKey=dlg.Result;hotkey.Text=dlg.Result;Changed();}}}finally{EndCapture();}}
+  void Save(){Stop();try{draft.Validate();var gc=Chord.Parse(draft.GlobalKey);var kc=Chord.Parse(settings.ClickerKey);var hc=Chord.Parse(settings.ClickerHotkey);
+   if(kc.Key==gc.Key||hc.Key==gc.Key)throw new Exception("流程启停键不能与连点器按键或连点器快捷键相同，会互相干扰。");
+   foreach(var st in draft.Steps)foreach(var a in new[]{st.A,st.B})if(a.Enabled&&Chord.Parse(a.Key).Key==hc.Key)throw new Exception("动作按键不能与连点器快捷键（"+settings.ClickerHotkey+"）相同。");
+   var old=settings.Profiles[settings.Selected];settings.Profiles[settings.Selected]=draft.Clone();try{Store.Save(settings);}catch{settings.Profiles[settings.Selected]=old;throw;}engine.Apply(draft);dirty=false;RefreshHotkeys();saveState.Text="✓ 已保存 · 可按 "+draft.GlobalKey+" 开始";saveState.ForeColor=Theme.Green;}catch(Exception ex){Error(ex);}}
   bool Discard(){if(!dirty)return true;Stop();var r=MessageBox.Show(this,"流程有未保存修改。\n是：保存；否：放弃；取消：返回。","未保存",MessageBoxButtons.YesNoCancel);if(r==DialogResult.Cancel)return false;if(r==DialogResult.Yes){Save();return !dirty;}return true;}
-  void Toggle(){if(dirty){MessageBox.Show(this,"请先保存流程，再开始执行。");return;}engine.Toggle(clock.Elapsed.TotalMilliseconds);wake.Set();}
-  void Work(){while(!closing){var s=engine.Read(clock.Elapsed.TotalMilliseconds);if(s.Running&&targetLocked&&(NativeInput.GetForegroundWindow()!=target||!NativeInput.IsWindow(target)))engine.Stop();engine.Tick(clock.Elapsed.TotalMilliseconds);if(s.Running)Thread.Sleep(1);else wake.WaitOne(100);}}
+  void Toggle(){if(dirty){MessageBox.Show(this,"请先保存流程，再开始执行。");return;}
+   if(!warnedElevated&&!engine.Read(clock.Elapsed.TotalMilliseconds).Running&&!NativeInput.IsElevated()&&NativeInput.ForegroundLikelyElevated()){warnedElevated=true;
+    MessageBox.Show(this,"当前前台窗口可能以管理员权限运行，普通权限的本程序可能无法向其发送按键，也可能收不到启停键。\n如需要，请在“输入 / 安全”里点击“以管理员身份重启”。","权限提示",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+   engine.Toggle(clock.Elapsed.TotalMilliseconds);wake.Set();}
+  void Work(){while(!closing){var s=engine.Read(clock.Elapsed.TotalMilliseconds);
+   if((s.Running||clicker.On)&&targetLocked&&(NativeInput.GetForegroundWindow()!=target||!NativeInput.IsWindow(target))){engine.Stop();clicker.TurnOff();}
+   PollHotkeys();clicker.Tick(clock.Elapsed.TotalMilliseconds);engine.Tick(clock.Elapsed.TotalMilliseconds);
+   if(s.Running||clicker.On)Thread.Sleep(1);else wake.WaitOne(20);}}
   void RefreshState(){if(captureTicks>0){captureTicks--;if(captureTicks==0){target=NativeInput.GetForegroundWindow();targetLocked=true;}}
    var s=engine.Read(clock.Elapsed.TotalMilliseconds);run.Text=s.Running?"■ 停止流程":"▶ 开始循环";run.BackColor=s.Running?Color.FromArgb(24,80,65):Theme.Accent;
-   string title=s.Running?"● "+(s.Index+1).ToString("00")+" "+draft.Steps[s.Index].Name:"● 已停止";
+   string title=s.Running?"● "+(s.Index+1).ToString("00")+" "+draft.Steps[s.Index].Name:"● 已停止"+(clicker.On?" · 连点中":"");
    string desc=s.Running?(s.Waiting?"等待 ":"动作 ")+s.Remaining.ToString("0.0")+"s  ·  完成 "+s.Loops+" 轮":"再次开始将从第一步执行";
-   state.Text=title;state.ForeColor=s.Running?Theme.Green:Theme.Text;detail.Text=desc;floating.UpdateState(title,desc,s.Running);
+   if(clicker.On)desc+=" ｜ 连点 "+clicker.Describe()+(clicker.Error!=""?"（已出错停止）":"");
+   state.Text=title;state.ForeColor=s.Running||clicker.On?Theme.Green:Theme.Text;detail.Text=desc;floating.UpdateState(title,desc,s.Running||clicker.On);
+   UpdateClickerUi();
    for(int i=0;i<list.Items.Count;i++){list.Items[i].ForeColor=!draft.Steps[i].Enabled?Theme.Muted:s.Running&&s.Index==i?Theme.Green:Theme.Text;}
-   footer.Text=(native.UseDriver?"INTERCEPTION":"SENDINPUT")+"  /  "+(targetLocked?"目标窗口保护开启":"当前前台窗口")+"  /  本次调度 "+s.Sent+" 次"+(captureTicks>0?"  /  请切换目标窗口："+Math.Ceiling(captureTicks/20.0)+"秒":"")+(s.Error!=""?"  /  "+s.Error:"");
-   if(s.Running!=previousRunning){if(settings.Sound)ThreadPool.QueueUserWorkItem(o=>{try{SystemSounds.Beep.Play();}catch{}});previousRunning=s.Running;}
+   footer.Text=(native.UseDriver?"INTERCEPTION":"SENDINPUT")+"  /  "+(targetLocked?"目标窗口保护开启":"当前前台窗口")+"  /  本次调度 "+s.Sent+" 次"
+    +(clicker.On?"  /  连点 "+clicker.Sent+" 次":"")
+    +(hotkeyRegFail!=""?"  /  热键被占用："+hotkeyRegFail:"")
+    +(native.HookError!=""?"  /  钩子异常："+native.HookError:"")
+    +(clicker.Error!=""?"  /  连点器："+clicker.Error:"")
+    +(captureTicks>0?"  /  请切换目标窗口："+Math.Ceiling(captureTicks/20.0)+"秒":"")+(s.Error!=""?"  /  "+s.Error:"");
+   bool any=s.Running||clicker.On;if(any!=previousRunning){if(settings.Sound)ThreadPool.QueueUserWorkItem(o=>{try{SystemSounds.Beep.Play();}catch{}});previousRunning=any;}
   }
   string NameDialog(string initial){using(var f=new Form{Text="流程名称",Size=new Size(360,160),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog}){var t=new TextBox{Text=initial,MaxLength=40,BackColor=Theme.Field,ForeColor=Theme.Text,Bounds=new Rectangle(18,18,308,30)};f.Controls.Add(t);Theme.Button("确定",220,63,106,31,f,()=>f.DialogResult=DialogResult.OK,Theme.Accent);return f.ShowDialog(this)==DialogResult.OK?t.Text.Trim():null;}}
-  void Manage(string mode){Stop();if(!Discard())return;capture=true;native.Capture=true;try{if(mode=="delete"){if(settings.Profiles.Count<2){MessageBox.Show(this,"至少保留一个方案。");return;}if(MessageBox.Show(this,"删除当前流程？","确认",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;settings.Profiles.RemoveAt(settings.Selected);settings.Selected=0;}else{string n=NameDialog(mode=="new"?"新流程":settings.Profiles[settings.Selected].Name+(mode=="copy"?" 副本":""));if(string.IsNullOrWhiteSpace(n))return;if(settings.Profiles.Where((x,i)=>mode!="rename"||i!=settings.Selected).Any(x=>x.Name==n)){MessageBox.Show(this,"名称已存在。");return;}if(mode=="rename")settings.Profiles[settings.Selected].Name=n;else{var p=mode=="new"?new Profile():settings.Profiles[settings.Selected].Clone();p.Name=n;settings.Profiles.Add(p);settings.Selected=settings.Profiles.Count-1;}}draft=settings.Profiles[settings.Selected].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);Persist();}finally{capture=false;native.Capture=false;}}
-  void Safety(){Stop();capture=true;native.Capture=true;try{using(var f=new Form{Text="输入与安全",Size=new Size(560,390),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+  void Manage(string mode){Stop();if(!Discard())return;BeginCapture();try{if(mode=="delete"){if(settings.Profiles.Count<2){MessageBox.Show(this,"至少保留一个方案。");return;}if(MessageBox.Show(this,"删除当前流程？","确认",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;settings.Profiles.RemoveAt(settings.Selected);settings.Selected=0;}else{string n=NameDialog(mode=="new"?"新流程":settings.Profiles[settings.Selected].Name+(mode=="copy"?" 副本":""));if(string.IsNullOrWhiteSpace(n))return;if(settings.Profiles.Where((x,i)=>mode!="rename"||i!=settings.Selected).Any(x=>x.Name==n)){MessageBox.Show(this,"名称已存在。");return;}if(mode=="rename")settings.Profiles[settings.Selected].Name=n;else{var p=mode=="new"?new Profile():settings.Profiles[settings.Selected].Clone();p.Name=n;settings.Profiles.Add(p);settings.Selected=settings.Profiles.Count-1;}}draft=settings.Profiles[settings.Selected].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);RefreshHotkeys();Persist();}finally{EndCapture();}}
+  void Safety(){Stop();BeginCapture();try{using(var f=new Form{Text="输入与安全",Size=new Size(560,432),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
    Theme.Label("输出后端",20,16,140,30,f,Theme.Text);var combo=new ComboBox{Bounds=new Rectangle(180,18,330,30),DropDownStyle=ComboBoxStyle.DropDownList};combo.Items.AddRange(new object[]{"标准输入 SendInput","Interception 驱动"});combo.SelectedIndex=native.UseDriver?1:0;f.Controls.Add(combo);
    Theme.Label("驱动键盘设备",20,62,145,30,f,Theme.Text);var kb=new ComboBox{Bounds=new Rectangle(180,64,330,30),DropDownStyle=ComboBoxStyle.DropDownList};foreach(int id in native.Devices)kb.Items.Add("键盘 #"+id);if(kb.Items.Count>0)kb.SelectedIndex=Math.Max(0,native.Devices.IndexOf(native.Device));f.Controls.Add(kb);
    targetCheck=new CheckBox{Text="目标窗口保护（失焦立即停止，不自动恢复）",Checked=targetLocked,ForeColor=Theme.Text,Bounds=new Rectangle(20,115,500,30)};f.Controls.Add(targetCheck);
@@ -148,17 +229,23 @@ namespace CycleTool {
    Theme.Label("点击捕获后切换到目标窗口。目标只在本次运行有效。",20,204,500,29,f);
    Theme.Button("安装官方驱动",20,254,175,34,f,()=>Install());Theme.Button("应用",360,254,150,34,f,()=>f.Close(),Theme.Accent);
    Theme.Label("驱动未连接时不伪造就绪；不保证游戏接受任何模拟输入。",20,302,500,27,f,null,9);
+   Theme.Label("本程序权限："+(NativeInput.IsElevated()?"管理员（可向管理员权限窗口发送按键）":"标准（无法向管理员权限的窗口发送或接收按键）"),20,338,510,30,f,NativeInput.IsElevated()?Theme.Green:Theme.Orange,9);
+   if(!NativeInput.IsElevated())Theme.Button("以管理员身份重启",20,370,210,32,f,RestartAsAdmin,Theme.Orange);
+   Theme.Label("目标以管理员运行而本程序没有时请用管理员重启；\n反作弊游戏拦截模拟输入时可尝试驱动输出。",238,370,290,40,f,null,8);
    f.ShowDialog(this);if(combo.SelectedIndex==1&&!native.DriverReady)MessageBox.Show(this,"驱动未连接，请安装并重启电脑后重新运行；当前使用标准输入。");native.UseDriver=combo.SelectedIndex==1&&native.DriverReady;if(kb.SelectedIndex>=0)native.Device=native.Devices[kb.SelectedIndex];if(captureTicks==0)targetLocked=targetCheck.Checked&&target!=IntPtr.Zero;
    backendLabel.Text=native.UseDriver?"● Interception 驱动输出":"● 标准输入 SendInput";
-  }}finally{capture=false;native.Capture=false;}}
+  }}finally{EndCapture();}}
   void Install(){if(MessageBox.Show(this,"安装系统驱动需要管理员授权，成功后必须手动重启。\n不要为安装关闭系统安全保护。是否继续？","驱动安装",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;try{string p=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Drivers","install-interception.exe");var proc=Process.Start(new ProcessStartInfo(p,"/install"){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(p)});ThreadPool.QueueUserWorkItem(o=>{proc.WaitForExit();int exit=proc.ExitCode;proc.Dispose();if(!closing)BeginInvoke((Action)(()=>MessageBox.Show(this,"安装程序退出码："+exit+"。请核对安装结果；成功后手动重启电脑。")));});}catch(Exception ex){Error(ex);}}
-  void Help(){Stop();string p=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"使用说明.txt");if(File.Exists(p))Process.Start(new ProcessStartInfo(p){UseShellExecute=true});else MessageBox.Show(this,"每步可启用一个或两个并行动作。保存后按 F8 开始循环，Pause 紧急停止。");}
+  void Help(){Stop();string p=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"使用说明.txt");if(File.Exists(p))Process.Start(new ProcessStartInfo(p){UseShellExecute=true});else MessageBox.Show(this,"每步可启用一个或两个并行动作；连点器为独立功能。保存后按流程启停键开始循环，连点器快捷键控制连点，Pause 紧急停止全部。");}
   void Persist(){try{Store.Save(settings);}catch(Exception ex){Error(ex);}}
   void Error(Exception ex){Store.Log(ex);MessageBox.Show(this,ex.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
  }
  public static class Program {
   [STAThread]public static int Main(string[] args){if(args.Contains("--selftest"))return Tests.Run();if(Environment.OSVersion.Platform!=PlatformID.Win32NT&&!args.Contains("--preview"))return 1;
-   bool created;using(var mutex=new Mutex(true,"Local\\CycleFlow-v02",out created)){if(!created){MessageBox.Show("流程工具已经运行。");return 0;}
+   bool created=false;Mutex mutex=null;
+   for(int i=0;i<50&&!created;i++){if(mutex!=null)mutex.Dispose();mutex=new Mutex(false,"Local\\CycleFlow-v02");try{created=mutex.WaitOne(TimeSpan.Zero);}catch(AbandonedMutexException){created=true;}if(!created)Thread.Sleep(100);}
+   if(!created){MessageBox.Show("流程工具已经运行。");return 0;}
+   using(mutex){
 #if NET10_0_OR_GREATER
    Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 #endif
