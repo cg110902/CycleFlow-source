@@ -1,9 +1,9 @@
 ALL 67 TESTS PASSED
-SHA256: 2E56AEB0F33980FEDC6DE8D6C794F441705E7D2E5DF5EBCF41AB0EEB84DE5B4B  CycleFlow-0.8-win-x64.zip
+SHA256: BC5A95C11A43732C1BA59FA099EDEA3FECB56069F7B89A810EE52E291256FA56  CycleFlow-0.8-win-x64.zip
 
 Path                                          Length
 ----                                          ------
-release\CycleFlow.exe                       51738274
+release\CycleFlow.exe                       51738276
 release\interception.dll                       11264
 release\使用说明.txt                           13779
 release\更新说明-0.8.txt                        1609
