@@ -14,6 +14,7 @@ namespace CycleTool {
   IntPtr hook,context; HookProc callback; Thread hookThread;uint hookThreadId; public Func<int,bool,bool,bool,bool> OnKey;
   public bool DriverReady {get;private set;} public bool UseDriver {get;set;} public int Device {get;set;}
   public List<int> Devices=new List<int>(); public string DriverError=""; public string HookError=""; public bool Capture;
+  public bool Background{get;set;} public IntPtr BackgroundTarget{get;set;}
   public NativeInput(bool preview){Device=1;if(preview)return;
    try{context=interception_create_context();if(context!=IntPtr.Zero){
     IntPtr buffer=Marshal.AllocHGlobal(2048);try{for(int i=1;i<=10;i++)if(interception_get_hardware_id(context,i,buffer,2048)>0)Devices.Add(i);}finally{Marshal.FreeHGlobal(buffer);}
@@ -49,12 +50,17 @@ namespace CycleTool {
   }
   readonly Dictionary<int,List<int>> lanes=new Dictionary<int,List<int>>();
   public void Down(int lane,Chord c){lock(gate){
+   if(Background){Up(lane);var bl=new List<int>();lanes[lane]=bl;
+    try{if(c.Ctrl)PostKey(bl,17,true);if(c.Alt)PostKey(bl,18,true);if(c.Shift)PostKey(bl,16,true);PostKey(bl,c.Key,true);}catch{try{Up(lane);}catch{}throw;}
+    return;}
    Up(lane);if(physical.ContainsKey(c.Key))return;
    var list=new List<int>();lanes[lane]=list;
    try{if(c.Ctrl&&!Ctrl())Acquire(list,162);if(c.Alt&&!Alt())Acquire(list,164);if(c.Shift&&!Shift())Acquire(list,160);Acquire(list,c.Key);}catch{try{Up(lane);}catch{}throw;}
   }}
   void Acquire(List<int> list,int key){list.Add(key);if(owned.Contains(key))return;owned.Add(key);Send(key,false);}
   public void Up(int lane){lock(gate){
+   if(Background){List<int> bl;if(!lanes.TryGetValue(lane,out bl))return;lanes.Remove(lane);Exception bf=null;
+    for(int i=bl.Count-1;i>=0;i--){try{PostKey(bl,bl[i],false);}catch(Exception ex){bf=ex;}}if(bf!=null)throw bf;return;}
    List<int> list;if(!lanes.TryGetValue(lane,out list)){RetryOrphans();return;}lanes.Remove(lane);Exception failure=null;
    for(int i=list.Count-1;i>=0;i--){int key=list[i];bool shared=false;foreach(var other in lanes.Values)if(other.Contains(key))shared=true;
     if(!shared){try{if(!physical.ContainsKey(key))Send(key,true);owned.Remove(key);}catch(Exception ex){failure=ex;}}
@@ -62,6 +68,13 @@ namespace CycleTool {
   }}
   void RetryOrphans(){for(int i=owned.Count-1;i>=0;i--){int key=owned[i];bool shared=false;foreach(var other in lanes.Values)if(other.Contains(key))shared=true;if(!shared){if(!physical.ContainsKey(key))Send(key,true);owned.RemoveAt(i);}}}
   public void Up(){lock(gate){Exception failure=null;foreach(int lane in new List<int>(lanes.Keys))try{Up(lane);}catch(Exception ex){failure=ex;}for(int i=owned.Count-1;i>=0;i--)try{if(!physical.ContainsKey(owned[i]))Send(owned[i],true);owned.RemoveAt(i);}catch(Exception ex){failure=ex;}if(failure!=null)throw failure;}}
+  void PostKey(List<int> list,int key,bool down){if(down)list.Add(key);PostWin(key,down);}
+  void PostWin(int key,bool down){
+   IntPtr t=BackgroundTarget;if(t==IntPtr.Zero||!IsWindow(t))throw new Exception("后台目标窗口已关闭或未绑定。");
+   uint sc=MapVirtualKey((uint)key,4);if(sc==0)throw new Exception("无法转换按键扫描码。");
+   uint lp=(sc<<16)|(((sc&0xFF00)==0xE000)?0x1000000u:0u)|(down?1u:0xC0000001u);
+   if(!PostMessage(t,down?0x100u:0x101u,(IntPtr)key,(IntPtr)lp))throw new Exception("后台消息发送失败（PostMessage）。");
+  }
   void Send(int key,bool up){
    uint sc=MapVirtualKey((uint)key,4); bool extended=(sc&0xFF00)==0xE000;
    if(UseDriver&&DriverReady){

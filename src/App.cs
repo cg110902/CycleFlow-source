@@ -232,7 +232,7 @@ namespace CycleTool {
    if((s.Running||cOn)&&targetLocked&&(native.Background?!NativeInput.IsWindow(target):(NativeInput.GetForegroundWindow()!=target||!NativeInput.IsWindow(target)))){engine.Stop();clicker.TurnOff();clicker2.TurnOff();}
    PollHotkeys();clicker.Tick(clock.Elapsed.TotalMilliseconds);clicker2.Tick(clock.Elapsed.TotalMilliseconds);engine.Tick(clock.Elapsed.TotalMilliseconds);
    if(s.Running||cOn)Thread.Sleep(1);else wake.WaitOne(20);}}
-  void RefreshState(){if(captureTicks>0){captureTicks--;if(captureTicks==0){target=NativeInput.GetForegroundWindow();targetLocked=true;}}
+  void RefreshState(){if(captureTicks>0){captureTicks--;if(captureTicks==0){target=NativeInput.GetForegroundWindow();native.BackgroundTarget=target;targetLocked=true;}}
    var s=engine.Read(clock.Elapsed.TotalMilliseconds);run.Text=s.Running?"■ 停止流程":"▶ 开始循环";run.BackColor=s.Running?Color.FromArgb(24,80,65):Theme.Accent;
    bool cOn=clicker.On||clicker2.On;
    string title=s.Running?"● "+(s.Index+1).ToString("00")+" "+draft.Steps[s.Index].Name:"● 已停止"+(cOn?" · 连点中":"");
@@ -270,7 +270,7 @@ namespace CycleTool {
    f.ShowDialog(this);settings.ElevateOnStart=elev.Checked;
    bool wantBg=modeCombo.SelectedIndex==1;
    if(wantBg&&target==IntPtr.Zero){MessageBox.Show(this,"后台模式需要先绑定目标窗口：\n请先点击“捕获目标窗口”并在 3 秒内切到目标，\n再重新打开本窗口选择后台模式。","提示",MessageBoxButtons.OK,MessageBoxIcon.Warning);wantBg=false;}
-   native.Background=wantBg;settings.BackgroundMode=wantBg;try{Store.Save(settings);}catch{}
+   native.Background=wantBg;native.BackgroundTarget=target;settings.BackgroundMode=wantBg;try{Store.Save(settings);}catch{}
    if(combo.SelectedIndex==1&&!native.DriverReady)MessageBox.Show(this,"驱动未连接，请安装并重启电脑后重新运行；当前使用标准输入。");native.UseDriver=combo.SelectedIndex==1&&native.DriverReady;if(kb.SelectedIndex>=0)native.Device=native.Devices[kb.SelectedIndex];
    if(native.Background)targetLocked=target!=IntPtr.Zero;else if(captureTicks==0)targetLocked=targetCheck.Checked&&target!=IntPtr.Zero;
    backendLabel.Text=native.Background?"● 后台 PostMessage":(native.UseDriver?"● Interception 驱动输出":"● 标准输入 SendInput");

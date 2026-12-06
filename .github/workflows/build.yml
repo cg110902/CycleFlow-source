@@ -37,7 +37,7 @@ jobs:
             "=== BUILD FAILED ===" | Out-File $log -Append
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git config user.name "github-actions[bot]"
-            git add $log
+            git add -f $log
             git commit -m "build log [skip ci]"
             git push origin "HEAD:${{ github.ref_name }}"
             exit 1
@@ -53,7 +53,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git config user.name "github-actions[bot]"
             Get-Content selftest-out.log, selftest-err.log | Out-File build-out.log
-            git add build-out.log
+            git add -f build-out.log
             git commit -m "selftest log [skip ci]"
             git push origin "HEAD:${{ github.ref_name }}"
             exit 1
