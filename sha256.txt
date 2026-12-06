@@ -1,11 +1,11 @@
-SHA256: B7CC4C27B00F643F6D046C11FAE797DDE1144AA31589048CD2D83E27E802B19F  CycleFlow-0.3-win-x64.zip
+SHA256: FABC252B35BBBA7EB799AF0BBD22F4613EAB86AEF0A9C8C23C8495A48EFBDF9D  CycleFlow-0.4-win-x64.zip
 
 Path                                          Length
 ----                                          ------
-release\CycleFlow.exe                       51731219
+release\CycleFlow.exe                       51731459
 release\interception.dll                       11264
-release\使用说明.txt                           11120
-release\更新说明-0.3.txt                        1599
+release\使用说明.txt                            9237
+release\更新说明-0.4.txt                        1814
 release\Drivers\install-interception.exe      470528
 release\licenses\CycleKey-MIT.txt               1404
 release\third-party\Interception-source.zip   128558
