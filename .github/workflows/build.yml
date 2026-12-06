@@ -62,13 +62,13 @@ jobs:
       - name: Upload release package
         uses: actions/upload-artifact@v4
         with:
-          name: CycleFlow-0.7-win-x64
+          name: CycleFlow-0.8-win-x64
           path: release/
 
       - name: Deliver package back to branch
         shell: pwsh
         run: |
-          $zip = "CycleFlow-0.7-win-x64.zip"
+          $zip = "CycleFlow-0.8-win-x64.zip"
           Compress-Archive -Path release/* -DestinationPath $zip -Force
           $p2 = Start-Process -FilePath ".\release\CycleFlow.exe" -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput selftest-verify.log -RedirectStandardError selftest-verify-err.log
           (Get-Content selftest-verify.log | Select-Object -Last 1) | Out-File sha256.txt

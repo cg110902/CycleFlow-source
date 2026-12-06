@@ -117,6 +117,18 @@ namespace CycleTool {
   [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hWnd,int id);
   [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint pid);
+  delegate bool EnumProc(IntPtr h,IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb,IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+  public static uint PidOf(IntPtr h){uint p;if(GetWindowThreadProcessId(h,out p)==0)return 0;return p;}
+  public static string WindowTitle(IntPtr h){var sb=new System.Text.StringBuilder(256);GetWindowText(h,sb,256);return sb.ToString();}
+  public sealed class WinInfo{public IntPtr H;public string Title;public uint Pid;}
+  public static List<WinInfo> TopWindows(){
+   var list=new List<WinInfo>();
+   try{EnumWindows((h,l)=>{if(!IsWindowVisible(h))return true;if(GetWindowTextLength(h)<=0)return true;uint pid;if(GetWindowThreadProcessId(h,out pid)==0||pid==0)return true;
+    var sb=new System.Text.StringBuilder(256);GetWindowText(h,sb,256);list.Add(new WinInfo{H=h,Title=sb.ToString(),Pid=pid});return true;},IntPtr.Zero);}catch{}
+   return list;}
   [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
   [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
