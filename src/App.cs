@@ -99,12 +99,12 @@ namespace CycleTool {
   System.Windows.Forms.Timer timer;readonly Stopwatch clock=Stopwatch.StartNew();readonly AutoResetEvent wake=new AutoResetEvent(false);
   Thread worker;volatile bool closing;bool loading;volatile bool dirty,capture;int selected=-1;IntPtr target;volatile bool targetLocked;int captureTicks;bool previousRunning;
   ClickerEngine clicker,clicker2;CheckBox clickerCheck;Label clickerInfo;volatile HotkeyWatch[] watches;string hotkeyRegFail="";bool adminRestart,warnedElevated;double lastFlowHot=-1e7,lastPauseHot=-1e7;readonly bool preview;
-  public MainForm(bool preview){this.preview=preview;settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.6";ClientSize=new Size(1220,819);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
+  public MainForm(bool preview){this.preview=preview;settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.7";ClientSize=new Size(1220,819);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
    Build();native=new NativeInput(preview);engine=new FlowEngine(native,draft);clicker=new ClickerEngine(native,ClickerEngine.Lane);clicker.Configure(Chord.Parse(settings.ClickerKey),1000.0/settings.ClickerIntervalMs,settings.ClickerMs);clicker2=new ClickerEngine(native,ClickerEngine.Lane2);clicker2.Configure(Chord.Parse(settings.Clicker2Key),1000.0/settings.Clicker2IntervalMs,settings.Clicker2Ms);
    native.OnKey=(k,c,a,s)=>{if(capture||closing)return false;var ws=watches;if(ws==null)return false;int hit=0;foreach(var w in ws)if(w.Chord.Match(k,c,a,s)){if(!w.Registered)hit=w.Id;break;}
     if(hit==0||(hit==1&&dirty))return false;
     try{BeginInvoke((Action)(()=>HandleHotkeyPress(hit)));}catch{return false;}return true;};
-   backendLabel.Text=native.DriverReady?"● Interception 驱动已连接":"● 标准输入 · 无驱动";backendLabel.ForeColor=native.DriverReady?Theme.Green:Theme.Orange;
+   native.Background=settings.BackgroundMode;backendLabel.Text=native.Background?"● 后台 PostMessage":(native.DriverReady?"● Interception 驱动已连接":"● 标准输入 · 无驱动");backendLabel.ForeColor=native.Background?Theme.Green:native.DriverReady?Theme.Green:Theme.Orange;
    floating=new FloatWindow();floating.Location=new Point(settings.FloatX,settings.FloatY);if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(new Rectangle(floating.Location,floating.Size))))floating.Location=new Point(50,80);floating.Moved=p=>{settings.FloatX=p.X;settings.FloatY=p.Y;};
    RefreshSchemes();Rebuild(0);RefreshHotkeys();UpdateClickerUi();timer=new System.Windows.Forms.Timer{Interval=50};timer.Tick+=(s,e)=>RefreshState();
    Shown+=(s,e)=>{if(preview){Close();return;}NativeInput.timeBeginPeriod(1);worker=new Thread(Work){IsBackground=true};worker.Start();timer.Start();if(settings.Float)floating.Show(this);if(Store.LoadWarning!="")MessageBox.Show(this,Store.LoadWarning);};
@@ -112,7 +112,7 @@ namespace CycleTool {
   }
   void Build(){
    var header=new Panel{Bounds=new Rectangle(16,12,1188,48),BackColor=Color.FromArgb(19,20,37)};Controls.Add(header);
-   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.6",230,0,200,48,header,null,10);
+   Theme.Label("轮换流程",16,0,210,48,header,Theme.Text,17,true);Theme.Label("CYCLE FLOW  /  0.7",230,0,200,48,header,null,10);
    backendLabel=Theme.Label("输入后端",685,0,280,48,header,null,10);Theme.Button("输入 / 安全",982,9,118,31,header,Safety);Theme.Button("说明",1109,9,65,31,header,Help);
    var side=new Panel{Bounds=new Rectangle(16,76,206,725),BackColor=Theme.Panel};Controls.Add(side);
    Theme.Label("流程方案",16,12,175,24,side,null,10,true);schemes=new ComboBox{Bounds=new Rectangle(16,42,174,29),DropDownStyle=ComboBoxStyle.DropDownList,BackColor=Theme.Field,ForeColor=Theme.Text,FlatStyle=FlatStyle.Flat};side.Controls.Add(schemes);
@@ -166,7 +166,9 @@ namespace CycleTool {
   void HandleHotkeyPress(int id){if(capture||closing)return;double now=clock.Elapsed.TotalMilliseconds;
    if(id==1){if(dirty||now-lastFlowHot<80)return;lastFlowHot=now;ToggleFlow(now);}
    else{if(now-lastPauseHot<80)return;lastPauseHot=now;engine.Stop();clicker.TurnOff();clicker2.TurnOff();wake.Set();}}
-  void ToggleFlow(double now){if(engine.Read(now).Running){clicker.TurnOff();clicker2.TurnOff();engine.Stop();}else{if(settings.ClickerEnabled){clicker.TurnOn(now);clicker2.TurnOn(now);}engine.Toggle(now);}wake.Set();UpdateClickerUi();}
+  void ToggleFlow(double now){bool run=engine.Read(now).Running;
+   if(!run&&native.Background&&(target==IntPtr.Zero||!NativeInput.IsWindow(target))){MessageBox.Show(this,"后台模式需要先绑定目标窗口：\n输入 / 安全 → 捕获目标窗口（3秒内切到目标）。","无法开始",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+   if(run){clicker.TurnOff();clicker2.TurnOff();engine.Stop();}else{if(settings.ClickerEnabled){clicker.TurnOn(now);clicker2.TurnOn(now);}engine.Toggle(now);}wake.Set();UpdateClickerUi();}
   void UpdateClickerUi(){if(clickerInfo==null)return;
    string keys=settings.ClickerKey+"·每"+settings.ClickerIntervalMs.ToString("0.#")+"ms"+(settings.Clicker2Enabled?"＋"+settings.Clicker2Key+"·每"+settings.Clicker2IntervalMs.ToString("0.#")+"ms":"");
    clickerInfo.Text=((clicker.On||clicker2.On)?"● 连点中":"○ 待命")+"\n"+keys;
@@ -227,7 +229,7 @@ namespace CycleTool {
     MessageBox.Show(this,"当前前台窗口可能以管理员权限运行，普通权限的本程序可能无法向其发送按键，也可能收不到启停键。\n如需要，请在“输入 / 安全”里开启“每次启动自动请求管理员权限”。","权限提示",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
    ToggleFlow(clock.Elapsed.TotalMilliseconds);}
   void Work(){while(!closing){var s=engine.Read(clock.Elapsed.TotalMilliseconds);bool cOn=clicker.On||clicker2.On;
-   if((s.Running||cOn)&&targetLocked&&(NativeInput.GetForegroundWindow()!=target||!NativeInput.IsWindow(target))){engine.Stop();clicker.TurnOff();clicker2.TurnOff();}
+   if((s.Running||cOn)&&targetLocked&&(native.Background?!NativeInput.IsWindow(target):(NativeInput.GetForegroundWindow()!=target||!NativeInput.IsWindow(target)))){engine.Stop();clicker.TurnOff();clicker2.TurnOff();}
    PollHotkeys();clicker.Tick(clock.Elapsed.TotalMilliseconds);clicker2.Tick(clock.Elapsed.TotalMilliseconds);engine.Tick(clock.Elapsed.TotalMilliseconds);
    if(s.Running||cOn)Thread.Sleep(1);else wake.WaitOne(20);}}
   void RefreshState(){if(captureTicks>0){captureTicks--;if(captureTicks==0){target=NativeInput.GetForegroundWindow();targetLocked=true;}}
@@ -239,7 +241,8 @@ namespace CycleTool {
    state.Text=title;state.ForeColor=s.Running||cOn?Theme.Green:Theme.Text;detail.Text=desc;floating.UpdateState(title,desc,s.Running||cOn);
    UpdateClickerUi();
    for(int i=0;i<list.Items.Count;i++){list.Items[i].ForeColor=!draft.Steps[i].Enabled?Theme.Muted:s.Running&&s.Index==i?Theme.Green:Theme.Text;}
-   footer.Text=(native.UseDriver?"INTERCEPTION":"SENDINPUT")+"  /  "+(targetLocked?"目标窗口保护开启":"当前前台窗口")+"  /  本次调度 "+s.Sent+" 次"
+   string bgTitle="";if(native.Background&&target!=IntPtr.Zero){var sb=new System.Text.StringBuilder(128);NativeInput.GetWindowText(target,sb,128);bgTitle=sb.ToString();}
+   footer.Text=(native.Background?"POSTMSG·后台":(native.UseDriver?"INTERCEPTION":"SENDINPUT"))+"  /  "+(native.Background?"后台定向："+(bgTitle==""?"未命名窗口":bgTitle):(targetLocked?"目标窗口保护开启":"当前前台窗口"))+"  /  本次调度 "+s.Sent+" 次"
     +(cOn?"  /  连点 "+(clicker.Sent+clicker2.Sent)+" 次":"")
     +(hotkeyRegFail!=""?"  /  热键被占用："+hotkeyRegFail:"")
     +(native.HookError!=""?"  /  钩子异常："+native.HookError:"")
@@ -250,21 +253,27 @@ namespace CycleTool {
   }
   string NameDialog(string initial){using(var f=new Form{Text="流程名称",Size=new Size(360,160),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog}){var t=new TextBox{Text=initial,MaxLength=40,BackColor=Theme.Field,ForeColor=Theme.Text,Bounds=new Rectangle(18,18,308,30)};f.Controls.Add(t);Theme.Button("确定",220,63,106,31,f,()=>f.DialogResult=DialogResult.OK,Theme.Accent);return f.ShowDialog(this)==DialogResult.OK?t.Text.Trim():null;}}
   void Manage(string mode){Stop();if(!Discard())return;BeginCapture();try{if(mode=="delete"){if(settings.Profiles.Count<2){MessageBox.Show(this,"至少保留一个方案。");return;}if(MessageBox.Show(this,"删除当前流程？","确认",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;settings.Profiles.RemoveAt(settings.Selected);settings.Selected=0;}else{string n=NameDialog(mode=="new"?"新流程":settings.Profiles[settings.Selected].Name+(mode=="copy"?" 副本":""));if(string.IsNullOrWhiteSpace(n))return;if(settings.Profiles.Where((x,i)=>mode!="rename"||i!=settings.Selected).Any(x=>x.Name==n)){MessageBox.Show(this,"名称已存在。");return;}if(mode=="rename")settings.Profiles[settings.Selected].Name=n;else{var p=mode=="new"?new Profile():settings.Profiles[settings.Selected].Clone();p.Name=n;settings.Profiles.Add(p);settings.Selected=settings.Profiles.Count-1;}}draft=settings.Profiles[settings.Selected].Clone();dirty=false;RefreshSchemes();Rebuild(0);engine.Apply(draft);RefreshHotkeys();Persist();}finally{EndCapture();}}
-  void Safety(){Stop();BeginCapture();try{using(var f=new Form{Text="输入与安全",Size=new Size(560,486),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
+  void Safety(){Stop();BeginCapture();try{using(var f=new Form{Text="输入与安全",Size=new Size(560,546),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Panel,Font=Theme.Font(),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false}){
    Theme.Label("输出后端",20,16,140,30,f,Theme.Text);var combo=new ComboBox{Bounds=new Rectangle(180,18,330,30),DropDownStyle=ComboBoxStyle.DropDownList};combo.Items.AddRange(new object[]{"标准输入 SendInput","Interception 驱动"});combo.SelectedIndex=native.UseDriver?1:0;f.Controls.Add(combo);
    Theme.Label("驱动键盘设备",20,62,145,30,f,Theme.Text);var kb=new ComboBox{Bounds=new Rectangle(180,64,330,30),DropDownStyle=ComboBoxStyle.DropDownList};foreach(int id in native.Devices)kb.Items.Add("键盘 #"+id);if(kb.Items.Count>0)kb.SelectedIndex=Math.Max(0,native.Devices.IndexOf(native.Device));f.Controls.Add(kb);
-   targetCheck=new CheckBox{Text="目标窗口保护（失焦立即停止，不自动恢复）",Checked=targetLocked,ForeColor=Theme.Text,Bounds=new Rectangle(20,115,500,30)};f.Controls.Add(targetCheck);
-   Theme.Button("捕获目标窗口（3秒后）",20,160,260,33,f,()=>{captureTicks=60;targetLocked=false;f.Close();});
-   Theme.Label("点击捕获后切换到目标窗口。目标只在本次运行有效。",20,204,500,29,f);
-   Theme.Button("安装官方驱动",20,254,175,34,f,()=>Install());Theme.Button("应用",360,254,150,34,f,()=>f.Close(),Theme.Accent);
-   Theme.Label("驱动未连接时不伪造就绪；不保证游戏接受任何模拟输入。",20,302,500,27,f,null,9);
-   var elev=new CheckBox{Text="每次启动自动请求管理员权限（弹出系统确认）",Checked=settings.ElevateOnStart,ForeColor=Theme.Text,Bounds=new Rectangle(20,334,510,30)};f.Controls.Add(elev);
-   Theme.Label("本程序权限："+(NativeInput.IsElevated()?"管理员（可向管理员权限窗口发送按键）":"标准（无法向管理员权限的窗口发送或接收按键）"),20,368,510,30,f,NativeInput.IsElevated()?Theme.Green:Theme.Orange,9);
-   if(!NativeInput.IsElevated())Theme.Button("立即以管理员身份重启",20,400,210,32,f,RestartAsAdmin,Theme.Orange);
-   Theme.Label("目标以管理员运行而本程序没有时请用管理员重启；\n反作弊游戏拦截模拟输入时可尝试驱动输出。",240,400,288,36,f,null,8);
-   f.ShowDialog(this);settings.ElevateOnStart=elev.Checked;try{Store.Save(settings);}catch{}
-   if(combo.SelectedIndex==1&&!native.DriverReady)MessageBox.Show(this,"驱动未连接，请安装并重启电脑后重新运行；当前使用标准输入。");native.UseDriver=combo.SelectedIndex==1&&native.DriverReady;if(kb.SelectedIndex>=0)native.Device=native.Devices[kb.SelectedIndex];if(captureTicks==0)targetLocked=targetCheck.Checked&&target!=IntPtr.Zero;
-   backendLabel.Text=native.UseDriver?"● Interception 驱动输出":"● 标准输入 SendInput";
+   Theme.Label("输出模式",20,106,140,30,f,Theme.Text);var modeCombo=new ComboBox{Bounds=new Rectangle(180,108,330,30),DropDownStyle=ComboBoxStyle.DropDownList};modeCombo.Items.AddRange(new object[]{"前台焦点模式（默认）","后台窗口模式（实验性）"});modeCombo.SelectedIndex=native.Background?1:0;f.Controls.Add(modeCombo);
+   targetCheck=new CheckBox{Text="目标窗口保护（前台模式：失焦立即停止）",Checked=targetLocked,ForeColor=Theme.Text,Bounds=new Rectangle(20,150,500,30)};f.Controls.Add(targetCheck);
+   modeCombo.SelectedIndexChanged+=(s,e)=>{targetCheck.Enabled=modeCombo.SelectedIndex==0;};
+   Theme.Button("捕获目标窗口（3秒后）",20,196,260,33,f,()=>{captureTicks=60;targetLocked=false;f.Close();});
+   Theme.Label("点击捕获后切换到目标窗口。目标只在本次运行有效；后台模式也必须先绑定窗口。",20,240,500,29,f);
+   Theme.Button("安装官方驱动",20,290,175,34,f,()=>Install());Theme.Button("应用",360,290,150,34,f,()=>f.Close(),Theme.Accent);
+   Theme.Label("驱动未连接时不伪造就绪；不保证游戏接受任何模拟输入。",20,340,500,27,f,null,9);
+   var elev=new CheckBox{Text="每次启动自动请求管理员权限（弹出系统确认）",Checked=settings.ElevateOnStart,ForeColor=Theme.Text,Bounds=new Rectangle(20,372,510,30)};f.Controls.Add(elev);
+   Theme.Label("本程序权限："+(NativeInput.IsElevated()?"管理员（可向管理员权限窗口发送按键）":"标准（无法向管理员权限的窗口发送或接收按键）"),20,406,510,30,f,NativeInput.IsElevated()?Theme.Green:Theme.Orange,9);
+   if(!NativeInput.IsElevated())Theme.Button("立即以管理员身份重启",20,438,210,32,f,RestartAsAdmin,Theme.Orange);
+   Theme.Label("目标以管理员运行而本程序没有时请用管理员重启；\n反作弊游戏拦截模拟输入时可尝试驱动输出。",240,438,288,36,f,null,8);
+   f.ShowDialog(this);settings.ElevateOnStart=elev.Checked;
+   bool wantBg=modeCombo.SelectedIndex==1;
+   if(wantBg&&target==IntPtr.Zero){MessageBox.Show(this,"后台模式需要先绑定目标窗口：\n请先点击“捕获目标窗口”并在 3 秒内切到目标，\n再重新打开本窗口选择后台模式。","提示",MessageBoxButtons.OK,MessageBoxIcon.Warning);wantBg=false;}
+   native.Background=wantBg;settings.BackgroundMode=wantBg;try{Store.Save(settings);}catch{}
+   if(combo.SelectedIndex==1&&!native.DriverReady)MessageBox.Show(this,"驱动未连接，请安装并重启电脑后重新运行；当前使用标准输入。");native.UseDriver=combo.SelectedIndex==1&&native.DriverReady;if(kb.SelectedIndex>=0)native.Device=native.Devices[kb.SelectedIndex];
+   if(native.Background)targetLocked=target!=IntPtr.Zero;else if(captureTicks==0)targetLocked=targetCheck.Checked&&target!=IntPtr.Zero;
+   backendLabel.Text=native.Background?"● 后台 PostMessage":(native.UseDriver?"● Interception 驱动输出":"● 标准输入 SendInput");
   }}finally{EndCapture();}}
   void Install(){if(MessageBox.Show(this,"安装系统驱动需要管理员授权，成功后必须手动重启。\n不要为安装关闭系统安全保护。是否继续？","驱动安装",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;try{string p=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Drivers","install-interception.exe");var proc=Process.Start(new ProcessStartInfo(p,"/install"){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(p)});ThreadPool.QueueUserWorkItem(o=>{proc.WaitForExit();int exit=proc.ExitCode;proc.Dispose();if(!closing)BeginInvoke((Action)(()=>MessageBox.Show(this,"安装程序退出码："+exit+"。请核对安装结果；成功后手动重启电脑。")));});}catch(Exception ex){Error(ex);}}
   void Help(){Stop();string p=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"使用说明.txt");if(File.Exists(p))Process.Start(new ProcessStartInfo(p){UseShellExecute=true});else MessageBox.Show(this,"每步可启用一个或两个并行动作；连点器为独立功能。保存后按流程启停键开始循环，连点器快捷键控制连点，Pause 紧急停止全部。");}

@@ -15,6 +15,7 @@ namespace CycleTool {
   public string[] Sounds{get;set;}
   public string ClickerKey{get;set;} public double ClickerIntervalMs{get;set;} public double ClickerMs{get;set;} public bool ClickerEnabled{get;set;} public bool ElevateOnStart{get;set;}
   public string Clicker2Key{get;set;} public double Clicker2IntervalMs{get;set;} public double Clicker2Ms{get;set;} public bool Clicker2Enabled{get;set;}
+  public bool BackgroundMode{get;set;}
   public Settings(){Profiles=new List<Profile>{new Profile()};Selected=0;Float=true;Sound=true;FloatX=50;FloatY=80;Sounds=new string[4];ClickerKey="C";ClickerIntervalMs=200;ClickerMs=50;ClickerEnabled=true;Clicker2Key="0";Clicker2IntervalMs=200;Clicker2Ms=50;Clicker2Enabled=true;}
   static bool ValidKey(string s){try{Chord.Parse(s);return true;}catch{return false;}}
   public void NormalizeClicker(List<Profile> profiles){

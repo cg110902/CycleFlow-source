@@ -1,0 +1,200 @@
+{
+  "type": "CycleFlow-profiles-v1",
+  "profiles": [
+    {
+      "Name": "游戏流程",
+      "GlobalKey": "F8",
+      "Steps": [
+        {
+          "Name": "选定+跟随",
+          "Enabled": true,
+          "WaitSeconds": 0.05,
+          "A": {
+            "Enabled": true,
+            "Key": "Ctrl+A",
+            "Mode": "repeat",
+            "Seconds": 16,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": true,
+            "Key": "Ctrl+F",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "向前平移",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "W",
+            "Mode": "hold",
+            "Seconds": 4,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "单次选定",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "Ctrl+A",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 100
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "选定+跟随",
+          "Enabled": true,
+          "WaitSeconds": 0.05,
+          "A": {
+            "Enabled": true,
+            "Key": "Ctrl+A",
+            "Mode": "repeat",
+            "Seconds": 18,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": true,
+            "Key": "Ctrl+F",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "向右平移",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "D",
+            "Mode": "hold",
+            "Seconds": 4,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "向右平移2",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "D",
+            "Mode": "hold",
+            "Seconds": 4,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "选定+跟随",
+          "Enabled": true,
+          "WaitSeconds": 0.05,
+          "A": {
+            "Enabled": true,
+            "Key": "Ctrl+A",
+            "Mode": "repeat",
+            "Seconds": 18,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": true,
+            "Key": "Ctrl+F",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "向后平移",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "S",
+            "Mode": "hold",
+            "Seconds": 4,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        },
+        {
+          "Name": "晕云",
+          "Enabled": true,
+          "WaitSeconds": 0,
+          "A": {
+            "Enabled": true,
+            "Key": "Shift+D",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          },
+          "B": {
+            "Enabled": false,
+            "Key": "P",
+            "Mode": "tap",
+            "Seconds": 1,
+            "Hz": 10,
+            "PressMs": 50
+          }
+        }
+      ]
+    }
+  ]
+}
