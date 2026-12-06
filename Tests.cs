@@ -1,0 +1,37 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Forms;
+namespace CycleTool {
+ public static class Tests {
+  class Fake:IFlowOutput{public HashSet<int> Held=new HashSet<int>();public List<string> Log=new List<string>();public bool Fail;public int FailLane=-1;public void Down(int lane,Chord c){if(Fail||lane==FailLane)throw new Exception("test output failure");if(!Held.Add(lane))throw new Exception("overlap");Log.Add(lane+"+"+c);}public void Up(int lane){if(Held.Remove(lane))Log.Add(lane+"-");}}
+  static int n;static void Check(bool v,string s){if(!v)throw new Exception("FAILED: "+s);Console.WriteLine("PASS "+(++n)+" "+s);}
+  static void Reject(Action a,string s){try{a();}catch{Check(true,s);return;}Check(false,s);}
+  static ActionSpec A(string k,string mode,double sec){return new ActionSpec{Key=k,Mode=mode,Seconds=sec};}
+  public static int Run(){try{
+   var p=new Profile();p.Validate();Check(p.Steps.Count==5,"five requested example steps");Check(p.Steps[0].A.Enabled&&p.Steps[0].B.Enabled,"first step enables two independent keys");
+   var o=new Fake();var e=new FlowEngine(o,p);Check(!e.Read(0).Running,"starts stopped");Check(e.Key((int)Keys.F8,false,false,false,0),"F8 starts directly");e.Tick(0);Check(o.Held.SetEquals(new[]{0,1}),"both keys start in same scheduler tick");Check(o.Log.Contains("0+F5")&&o.Log.Contains("1+P"),"F5 and P emitted");
+   e.Tick(50);Check(o.Held.Count==0,"repeat releases both pulses");e.Tick(100);Check(o.Held.Count==2,"repeat reissues both keys");e.Tick(10000);Check(e.Read(10000).Index==1&&o.Held.Count==0,"10 second dual action transitions to C");
+   e.Tick(10001);Check(o.Log.Last()=="0+C","C taps once");int c=o.Log.Count(x=>x=="0+C");e.Tick(10051);Check(e.Read(10051).Waiting&&o.Held.Count==0,"C releases then waits");e.Tick(15050);Check(e.Read(15050).Index==1,"wait lasts full five seconds");e.Tick(15051);Check(e.Read(15051).Index==2,"next step after C plus wait");e.Tick(15052);Check(o.Log.Last()=="0+W"&&o.Held.SetEquals(new[]{0}),"W hold begins");e.Tick(18050);Check(o.Held.Count==1,"W remains held for three seconds");e.Tick(18051);Check(o.Held.Count==0&&e.Read(18051).Index==3,"W releases before next step");
+   e.Tick(18053);Check(o.Log.Last()=="0+0","numeric zero key");e.Tick(18103);Check(e.Read(18103).Index==4,"50ms zero tap completes");e.Tick(18104);e.Tick(18154);Check(e.Read(18154).Index==0&&e.Read(18154).Loops==1,"last step wraps forever");Check(o.Log.Count(x=>x=="0+C")==c,"single tap not repeated");
+   e.Tick(18155);e.Key((int)Keys.Pause,false,false,false,18156);Check(!e.Read(18156).Running&&o.Held.Count==0,"Pause releases both lanes");e.Toggle(20000);e.Tick(20000);Check(e.Read(20000).Index==0,"restart begins at first step");e.Key((int)Keys.F8,false,false,false,20001);Check(!e.Read(0).Running&&o.Held.Count==0,"F8 stops and releases");
+   p.Steps=new List<Step>{new Step{A=A("Q","hold",1),B=A("E","hold",3),WaitSeconds=2}};e.Apply(p);e.Toggle(0);e.Tick(0);e.Tick(1000);Check(!o.Held.Contains(0)&&o.Held.Contains(1),"shorter independent lane releases first");Check(!e.Read(1000).Waiting,"does not wait until both actions finish");e.Tick(3000);Check(e.Read(3000).Waiting&&Math.Abs(e.Read(3000).Remaining-2)<.01,"wait starts after longer lane");e.Tick(5000);Check(e.Read(5000).Loops==1,"parallel step duration uses max not sum");
+   p.Steps=new List<Step>{new Step{A=new ActionSpec{Enabled=false},B=new ActionSpec{Enabled=false},WaitSeconds=.1}};e.Apply(p);e.Toggle(0);int before=o.Log.Count;e.Tick(0);Check(e.Read(0).Waiting&&o.Log.Count==before,"pure wait emits no keys");e.Tick(100);Check(e.Read(100).Loops==1,"pure wait cycles");
+   p=new Profile();p.Steps[0].Enabled=false;e.Apply(p);e.Toggle(0);Check(e.Read(0).Index==1,"disabled first step skipped");e.Tick(0);e.Apply(new Profile());Check(!e.Read(0).Running&&o.Held.Count==0,"applying saved profile stops and releases");
+   p=new Profile();p.Steps=new List<Step>{new Step{A=A("Q","tap",1)}};p.Steps[0].A.PressMs=1;e.Apply(p);e.Toggle(0);before=o.Log.Count;e.Tick(100);Check(o.Log.Count>before&&o.Held.Contains(0),"short tap is not skipped by startup latency");e.Tick(101);Check(!o.Held.Contains(0),"one millisecond tap releases");
+   e.Apply(new Profile());e.Toggle(0);o.Fail=true;e.Tick(0);Check(!e.Read(0).Running&&e.Read(0).Error!=""&&o.Held.Count==0,"output failure releases and stops");o.Fail=false;
+   e.Apply(new Profile());e.Toggle(0);o.FailLane=1;e.Tick(0);Check(!e.Read(0).Running&&o.Held.Count==0,"second-lane failure releases first lane");o.FailLane=-1;
+   Reject(()=>{var q=new Profile();q.Steps.ForEach(s=>s.Enabled=false);q.Validate();},"all disabled rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].B.Key="F5";q.Validate();},"duplicate simultaneous primary key rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].B.Key="F8";q.Validate();},"global output feedback rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].A.Key="Shift+F5";q.Validate();},"inconsistent parallel modifiers rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].A.Seconds=0;q.Validate();},"zero repeat window rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].A.Hz=501;q.Validate();},"frequency cap validated");
+   Reject(()=>{var q=new Profile();q.Steps[0].WaitSeconds=-1;q.Validate();},"negative wait rejected");
+   Reject(()=>{var q=new Profile();q.Steps[0].WaitSeconds=double.NaN;q.Validate();},"NaN rejected");
+   p=new Profile();var copy=p.Clone();copy.Steps[0].A.Key="Z";Check(p.Steps[0].A.Key=="F5","deep copy preserves original");Check(Chord.Parse("Ctrl+0").ToString()=="Ctrl+0","zero chord normalization");Reject(()=>Chord.Parse("Pause"),"emergency key cannot be output");
+   e.Apply(new Profile());Check(!e.Key((int)Keys.F8,true,false,false,0),"global modifiers match exactly");
+   Console.WriteLine("ALL "+n+" TESTS PASSED");return 0;
+  }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
+ }
+}

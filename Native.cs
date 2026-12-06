@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Threading;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace CycleTool {
+ public sealed class NativeInput : IFlowOutput, IDisposable {
+  const uint Tag=0x4359434C;
+  readonly object gate=new object(); readonly ConcurrentDictionary<int,byte> physical=new ConcurrentDictionary<int,byte>();
+  readonly List<int> owned=new List<int>(); readonly HashSet<int> swallowed=new HashSet<int>();
+  IntPtr hook,context; HookProc callback; Thread hookThread;uint hookThreadId; public Func<int,bool,bool,bool,bool> OnKey;
+  public bool DriverReady {get;private set;} public bool UseDriver {get;set;} public int Device {get;set;}
+  public List<int> Devices=new List<int>(); public string DriverError=""; public bool Capture;
+  public NativeInput(bool preview){Device=1;if(preview)return;
+   try{context=interception_create_context();if(context!=IntPtr.Zero){
+    IntPtr buffer=Marshal.AllocHGlobal(2048);try{for(int i=1;i<=10;i++)if(interception_get_hardware_id(context,i,buffer,2048)>0)Devices.Add(i);}finally{Marshal.FreeHGlobal(buffer);}
+    DriverReady=Devices.Count>0;if(DriverReady)Device=Devices[0];
+   }}catch(Exception ex){DriverError=ex.Message;}
+   UseDriver=DriverReady;
+   Exception hookError=null;using(var ready=new ManualResetEvent(false)){
+    hookThread=new Thread(()=>{try{hookThreadId=GetCurrentThreadId();callback=Hook;hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)throw new Exception("无法注册全局键盘钩子："+Marshal.GetLastWin32Error());}catch(Exception ex){hookError=ex;}finally{ready.Set();}if(hookError==null)Application.Run();}){IsBackground=true,Name="Keyboard hook pump"};
+    hookThread.SetApartmentState(ApartmentState.STA);hookThread.Start();ready.WaitOne();
+   }if(hookError!=null)throw hookError;
+  }
+  bool RemovePhysical(int key){byte ignored;return physical.TryRemove(key,out ignored);}
+
+  bool Pressed(int k){return physical.ContainsKey(k);}
+  bool Ctrl(){return Pressed(17)||Pressed(162)||Pressed(163);}
+  bool Alt(){return Pressed(18)||Pressed(164)||Pressed(165);}
+  bool Shift(){return Pressed(16)||Pressed(160)||Pressed(161);}
+  IntPtr Hook(int code,IntPtr wp,IntPtr lp){
+   if(code>=0){
+    var d=(HookData)Marshal.PtrToStructure(lp,typeof(HookData));
+    if((d.flags&0x12)==0&&d.extra.ToUInt64()!=Tag){
+     int msg=wp.ToInt32(),key=(int)d.vk;
+     bool down=msg==0x100||msg==0x104,up=msg==0x101||msg==0x105;
+     if(down||up){bool first=false,ctrl,alt,shift,consume=false;
+      if(down)first=physical.TryAdd(key,0);else RemovePhysical(key);ctrl=Ctrl();alt=Alt();shift=Shift();if(up)consume=swallowed.Remove(key);else consume=swallowed.Contains(key);
+      if(down&&first&&!Capture&&OnKey!=null){try{consume=OnKey(key,ctrl,alt,shift)||consume;}catch{consume=false;}}
+      if(down&&consume)swallowed.Add(key);
+      if(consume)return (IntPtr)1;
+     }
+    }
+   }
+   return CallNextHookEx(hook,code,wp,lp);
+  }
+  readonly Dictionary<int,List<int>> lanes=new Dictionary<int,List<int>>();
+  public void Down(int lane,Chord c){lock(gate){
+   Up(lane);if(physical.ContainsKey(c.Key))return;
+   var list=new List<int>();lanes[lane]=list;
+   try{if(c.Ctrl&&!Ctrl())Acquire(list,162);if(c.Alt&&!Alt())Acquire(list,164);if(c.Shift&&!Shift())Acquire(list,160);Acquire(list,c.Key);}catch{try{Up(lane);}catch{}throw;}
+  }}
+  void Acquire(List<int> list,int key){list.Add(key);if(owned.Contains(key))return;owned.Add(key);Send(key,false);}
+  public void Up(int lane){lock(gate){
+   List<int> list;if(!lanes.TryGetValue(lane,out list)){RetryOrphans();return;}lanes.Remove(lane);Exception failure=null;
+   for(int i=list.Count-1;i>=0;i--){int key=list[i];bool shared=false;foreach(var other in lanes.Values)if(other.Contains(key))shared=true;
+    if(!shared){try{if(!physical.ContainsKey(key))Send(key,true);owned.Remove(key);}catch(Exception ex){failure=ex;}}
+   }try{RetryOrphans();}catch(Exception ex){failure=ex;}if(failure!=null)throw failure;
+  }}
+  void RetryOrphans(){for(int i=owned.Count-1;i>=0;i--){int key=owned[i];bool shared=false;foreach(var other in lanes.Values)if(other.Contains(key))shared=true;if(!shared){if(!physical.ContainsKey(key))Send(key,true);owned.RemoveAt(i);}}}
+  public void Up(){lock(gate){Exception failure=null;foreach(int lane in new List<int>(lanes.Keys))try{Up(lane);}catch(Exception ex){failure=ex;}for(int i=owned.Count-1;i>=0;i--)try{if(!physical.ContainsKey(owned[i]))Send(owned[i],true);owned.RemoveAt(i);}catch(Exception ex){failure=ex;}if(failure!=null)throw failure;}}
+  void Send(int key,bool up){
+   uint sc=MapVirtualKey((uint)key,4); bool extended=(sc&0xFF00)==0xE000;
+   if(UseDriver&&DriverReady){
+    var stroke=new Stroke{code=(ushort)(sc&255),state=(ushort)((up?1:0)|(extended?2:0)),information=Tag};
+    if(stroke.code==0||interception_send(context,Device,ref stroke,1)!=1)throw new Exception("驱动输出失败。已停止，请检查键盘设备或重新启动程序。");
+   }else{
+    var input=new INPUT{type=1};input.data.ki=new KEYBDINPUT{wVk=0,wScan=(ushort)(sc&255),dwFlags=8u|(extended?1u:0u)|(up?2u:0u),dwExtraInfo=new UIntPtr(Tag)};
+    if(sc==0)throw new Exception("无法转换按键扫描码。");
+    if(SendInput(1,new INPUT[]{input},Marshal.SizeOf(typeof(INPUT)))!=1)throw new Exception("标准输入失败；请检查目标程序权限是否高于本软件。");
+   }
+  }
+  public void Dispose(){try{Up();}catch{}if(hook!=IntPtr.Zero){UnhookWindowsHookEx(hook);hook=IntPtr.Zero;}if(hookThread!=null){PostThreadMessage(hookThreadId,0x12,IntPtr.Zero,IntPtr.Zero);hookThread.Join(2000);}if(context!=IntPtr.Zero){interception_destroy_context(context);context=IntPtr.Zero;}}
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread,uint message,IntPtr w,IntPtr l);
+  delegate IntPtr HookProc(int n,IntPtr wp,IntPtr lp);
+  [StructLayout(LayoutKind.Sequential)] struct HookData{public uint vk,scan,flags,time;public UIntPtr extra;}
+  [StructLayout(LayoutKind.Sequential)] struct Stroke{public ushort code,state;public uint information;}
+  [StructLayout(LayoutKind.Sequential)] struct INPUT{public uint type;public InputUnion data;}
+  [StructLayout(LayoutKind.Explicit)] struct InputUnion{[FieldOffset(0)]public KEYBDINPUT ki;[FieldOffset(0)]public MOUSEINPUT mi;}
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT{public ushort wVk,wScan;public uint dwFlags,time;public UIntPtr dwExtraInfo;}
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT{public int dx,dy;public uint data,flags,time;public UIntPtr extra;}
+  [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,INPUT[] inputs,int size);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code,uint type);
+  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int id,HookProc cb,IntPtr module,uint thread);
+  [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h,int n,IntPtr w,IntPtr l);
+  [DllImport("kernel32.dll",CharSet=CharSet.Auto)] static extern IntPtr GetModuleHandle(string name);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int max);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint n);
+  [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint n);
+  [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern IntPtr interception_create_context();
+  [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern void interception_destroy_context(IntPtr c);
+  [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern uint interception_get_hardware_id(IntPtr c,int device,IntPtr buffer,uint size);
+  [DllImport("interception.dll",CallingConvention=CallingConvention.Cdecl)] static extern int interception_send(IntPtr c,int device,ref Stroke stroke,uint count);
+ }
+}
