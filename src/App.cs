@@ -89,8 +89,8 @@ namespace CycleTool {
   ActionEditor actionA,actionB;Button hotkey,run;Label state,detail,saveState,editorTitle,backendLabel,footer;FloatWindow floating;
   System.Windows.Forms.Timer timer;readonly Stopwatch clock=Stopwatch.StartNew();readonly AutoResetEvent wake=new AutoResetEvent(false);
   Thread worker;volatile bool closing;bool loading;volatile bool dirty,capture;int selected=-1;IntPtr target;volatile bool targetLocked;int captureTicks;bool previousRunning;
-  ClickerEngine clicker;Button clickerBtn;Label clickerInfo;volatile HotkeyWatch[] watches;string hotkeyRegFail="";bool adminRestart,warnedElevated;double lastFlowHot=-1e7,lastClickerHot=-1e7,lastPauseHot=-1e7;
-  public MainForm(bool preview){settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.3";ClientSize=new Size(1220,784);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
+  ClickerEngine clicker;Button clickerBtn;Label clickerInfo;volatile HotkeyWatch[] watches;string hotkeyRegFail="";bool adminRestart,warnedElevated;double lastFlowHot=-1e7,lastClickerHot=-1e7,lastPauseHot=-1e7;readonly bool preview;
+  public MainForm(bool preview){this.preview=preview;settings=preview?new Settings():Store.Load();draft=settings.Profiles[settings.Selected].Clone();Text="轮换流程 · CycleFlow 0.3";ClientSize=new Size(1220,784);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;BackColor=Theme.Bg;ForeColor=Theme.Text;Font=Theme.Font();AutoScaleMode=AutoScaleMode.Dpi;
    Build();native=new NativeInput(preview);engine=new FlowEngine(native,draft);clicker=new ClickerEngine(native);clicker.Configure(Chord.Parse(settings.ClickerKey),settings.ClickerHz,settings.ClickerMs);
    native.OnKey=(k,c,a,s)=>{if(capture||closing)return false;var ws=watches;if(ws==null)return false;int hit=0;foreach(var w in ws)if(w.Chord.Match(k,c,a,s)){if(!w.Registered)hit=w.Id;break;}
     if(hit==0||(hit==1&&dirty))return false;

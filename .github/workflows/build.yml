@@ -3,7 +3,12 @@ name: build
 on:
   push:
     branches: [ 'arena/**' ]
+    paths-ignore:
+      - 'build-out.log'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -17,14 +22,42 @@ jobs:
 
       - name: Build release package
         shell: pwsh
-        run: ./build.ps1
+        run: |
+          $log = "build-out.log"
+          "=== build started $(Get-Date -Format o) ===" | Out-File $log
+          $failed = $false
+          try {
+            & ./build.ps1 *>> $log
+          } catch {
+            $failed = $true
+            $_ | Out-String | Out-File $log -Append
+          }
+          if (-not $failed -and $LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) {
+            "=== BUILD FAILED ===" | Out-File $log -Append
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "github-actions[bot]"
+            git add $log
+            git commit -m "build log [skip ci]"
+            git push origin "HEAD:${{ github.ref_name }}"
+            exit 1
+          }
 
       - name: Run selftest on real Windows
         shell: pwsh
         run: |
           $p = Start-Process -FilePath ".\release\CycleFlow.exe" -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput selftest-out.log -RedirectStandardError selftest-err.log
           Get-Content selftest-out.log | Select-Object -Last 2
-          if ($p.ExitCode -ne 0) { Get-Content selftest-err.log; exit 1 }
+          if ($p.ExitCode -ne 0) {
+            Get-Content selftest-err.log
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "github-actions[bot]"
+            Get-Content selftest-out.log, selftest-err.log | Out-File build-out.log
+            git add build-out.log
+            git commit -m "selftest log [skip ci]"
+            git push origin "HEAD:${{ github.ref_name }}"
+            exit 1
+          }
 
       - name: Upload release package
         uses: actions/upload-artifact@v4
