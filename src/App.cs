@@ -106,11 +106,11 @@ namespace CycleTool {
    soundCheck.CheckedChanged+=(s,e)=>settings.Sound=soundCheck.Checked;
    tabs=new TabControl{Bounds=new Rectangle(16,128,1188,674),DrawMode=TabDrawMode.OwnerDrawFixed,ItemSize=new Size(130,32),SizeMode=TabSizeMode.Fixed,Font=Theme.Font(10)};
    tabs.DrawItem+=(s,e)=>{bool sel=(e.State&DrawItemState.Selected)!=0;using(var b=new SolidBrush(sel?Theme.Accent:Theme.Panel))e.Graphics.FillRectangle(b,e.Bounds);TextRenderer.DrawText(e.Graphics,tabs.TabPages[e.Index].Text,Theme.Font(10,sel),e.Bounds,sel?Theme.Text:Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);};
-   flowTab=new TabPage("流程"){BackColor=Theme.Bg,Padding=new Point(10,8)};
-   clickerTab=new TabPage("连点器"){BackColor=Theme.Bg,Padding=new Point(10,8)};
-   targetTab=new TabPage("目标窗口"){BackColor=Theme.Bg,Padding=new Point(10,8)};
-   secTab=new TabPage("安全与驱动"){BackColor=Theme.Bg,Padding=new Point(10,8)};
-   helpTab=new TabPage("说明"){BackColor=Theme.Bg,Padding=new Point(10,8)};
+   flowTab=new TabPage("流程"){BackColor=Theme.Bg};
+   clickerTab=new TabPage("连点器"){BackColor=Theme.Bg};
+   targetTab=new TabPage("目标窗口"){BackColor=Theme.Bg};
+   secTab=new TabPage("安全与驱动"){BackColor=Theme.Bg};
+   helpTab=new TabPage("说明"){BackColor=Theme.Bg};
    tabs.TabPages.AddRange(new[]{flowTab,clickerTab,targetTab,secTab,helpTab});
    tabs.SelectedIndexChanged+=(s,e)=>{if(tabs.SelectedTab==targetTab)FillProcList();};
    Controls.Add(tabs);
