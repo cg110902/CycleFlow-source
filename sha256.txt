@@ -1,5 +1,5 @@
 ALL 67 TESTS PASSED
-SHA256: 8DCA6D52DE5ED9F3EFAE0D7AF56C88806CACA5D8EE7D633B421152DAB8EDAA5B  CycleFlow-0.7-win-x64.zip
+SHA256: 886BE140843F3525F7C527EE9EE8E1FACA1ECBC839536ACF720621EEB480734B  CycleFlow-0.7-win-x64.zip
 
 Path                                          Length
 ----                                          ------
