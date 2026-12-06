@@ -64,3 +64,17 @@ jobs:
         with:
           name: CycleFlow-0.3-win-x64
           path: release/
+
+      - name: Deliver package back to branch
+        shell: pwsh
+        run: |
+          $zip = "CycleFlow-0.3-win-x64.zip"
+          Compress-Archive -Path release/* -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "SHA256: $hash  $zip" | Out-File sha256.txt
+          (Get-ChildItem release -Recurse -File | Select-Object @{n="Path";e={$_.FullName.Substring((Get-Location).Path.Length+1)}},Length | Format-Table -AutoSize | Out-String) | Out-File sha256.txt -Append
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add -f $zip sha256.txt
+          git commit -m "deliver package [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
