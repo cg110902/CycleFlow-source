@@ -41,6 +41,11 @@ namespace CycleTool {
    cl.TurnOff();Check(!cl.On&&!ck.Held.Contains(ClickerEngine.Lane),"clicker off releases held key");
    cl.Configure(Chord.Parse("C"),10,5000);Check(cl.GetPressMs()==50,"hold clamped to half period");
    ck.Fail=true;cl.Configure(Chord.Parse("C"),10,50);cl.TurnOn(0);cl.Tick(0);Check(!cl.On&&ck.Held.Count==0&&cl.Error!="","clicker output failure stops and releases");ck.Fail=false;
+   var c5=new Fake();var cl5=new ClickerEngine(c5);cl5.Configure(Chord.Parse("C"),5,50);cl5.TurnOn(0);
+   cl5.Tick(0);Check(c5.Held.Contains(ClickerEngine.Lane),"200ms interval clicker presses immediately");
+   cl5.Tick(50);Check(!c5.Held.Contains(ClickerEngine.Lane),"200ms interval clicker releases after 50ms hold");
+   cl5.Tick(150);Check(c5.Log.Count(x=>x=="2+C")==1,"200ms interval clicker idles between pulses");
+   cl5.Tick(200);Check(c5.Log.Count(x=>x=="2+C")==2,"200ms interval clicker repeats exactly at 200ms");
    Console.WriteLine("ALL "+n+" TESTS PASSED");return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
  }

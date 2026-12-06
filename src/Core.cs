@@ -109,7 +109,7 @@ namespace CycleTool {
   public long Sent{get{lock(gate){return sent;}}}
   public string Error{get{lock(gate){return error;}}}
   public double GetPressMs(){lock(gate){return pressMs;}}
-  public string Describe(){lock(gate){return chord==null?"":chord+" · "+hz.ToString("0.#")+"Hz";}}
+  public string Describe(){lock(gate){return chord==null?"":chord+" · 每"+(1000.0/hz).ToString("0.#")+"ms";}}
   public void TurnOn(double now){lock(gate){if(chord==null)return;on=true;next=now;error="";}}
   public void TurnOff(){lock(gate){on=false;if(held){try{output.Up(Lane);}catch{}held=false;}}}
   public void Tick(double now){lock(gate){if(!on||chord==null)return;try{

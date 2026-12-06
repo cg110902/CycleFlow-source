@@ -62,13 +62,13 @@ jobs:
       - name: Upload release package
         uses: actions/upload-artifact@v4
         with:
-          name: CycleFlow-0.3-win-x64
+          name: CycleFlow-0.4-win-x64
           path: release/
 
       - name: Deliver package back to branch
         shell: pwsh
         run: |
-          $zip = "CycleFlow-0.3-win-x64.zip"
+          $zip = "CycleFlow-0.4-win-x64.zip"
           Compress-Archive -Path release/* -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
           "SHA256: $hash  $zip" | Out-File sha256.txt
